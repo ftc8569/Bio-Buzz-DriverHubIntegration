@@ -1,0 +1,138 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+//
+// build.gradle in TeamCode
+//
+// Most of the definitions for building your module reside in a common, shared
+// file 'build.common.gradle'. Being factored in this way makes it easier to
+// integrate updates to the FTC into your code. If you really need to customize
+// the build definitions, you can place those customizations in this file, but
+// please think carefully as to whether such customizations are really necessary
+// before doing so.
+
+
+// Custom definitions may go here
+buildscript {
+    repositories {
+        mavenCentral()
+        maven {
+            url "https://repo.dairy.foundation/releases"
+        }
+    }
+    dependencies {
+        classpath "dev.frozenmilk:Load:0.2.4"
+    }
+}
+
+// Include common definitions from above.
+apply from: '../build.common.gradle'
+apply from: '../build.dependencies.gradle'
+apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'org.mozilla.rust-android-gradle.rust-android'
+apply plugin: 'dev.frozenmilk.sinister.sloth.load'
+
+def homePath = System.properties['user.home']
+cargo {
+    module  = "src/main/rust/rerun"
+    libname = "rerun"
+    targets = ["arm", "arm64", "darwin"]
+
+    rustcCommand = new File(homePath, ".cargo/bin/rustc")
+    cargoCommand = new File(homePath, ".cargo/bin/cargo")
+}
+
+def desktopCopyTargets = [
+        "cargoBuildLinux-x86-64"      : ["desktop/linux-x86-64", "librerun.so"],
+        "cargoBuildWin32-x86-64-msvc" : ["desktop/win32-x86-64-msvc", "librerun.dll"],
+        "cargoBuildDarwin"            : ["desktop/darwin", "librerun.dylib"],
+        "cargoBuildDarwinArm64"       : ["desktop/darwin-arm64", "librerun.dylib"]
+]
+
+tasks.withType(Test) {
+    dependsOn 'setupRustLibs' // Replace 'yourPreTestTask' with the name of your task
+}
+
+// Define 'yourPreTestTask' if it's a custom task
+tasks.register("setupRustLibs", Exec) {
+    workingDir "$projectDir/src/main/rust/rerun"
+    commandLine "cargo", "build", "--release"
+
+    doFirst {
+        println "Executing task before tests..."
+        println "$projectDir/src/main/rust/rerun"
+    }
+
+    doLast {
+        copy {
+            from 'src/main/rust/rerun/target/release'
+            into 'src/main/jniLibs'
+
+            include 'librerun.*'
+            exclude 'librerun.d'
+        }
+    }
+//    copy {
+//        ""
+//    }
+}
+android {
+    namespace = 'org.firstinspires.ftc.teamcode'
+
+    kotlin {
+        compilerOptions {
+            jvmTarget = JvmTarget.JVM_1_8
+        }
+    }
+
+    packagingOptions {
+        jniLibs.useLegacyPackaging true
+    }
+}
+
+tasks.withType(Test).configureEach {
+    // Set the java.library.path system property for all test tasks
+    systemProperty "java.library.path", file("src/main/jniLibs").absolutePath
+}
+
+repositories {
+    maven {
+        url = "https://repo.dairy.foundation/releases"
+    }
+
+    flatDir {
+        dirs 'libs'
+    }
+
+    gradlePluginPortal()
+    mavenCentral()
+}
+
+def os = org.gradle.internal.os.OperatingSystem.current()
+
+android {
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                jvmArgs '-XstartOnFirstThread'
+                // Forward auto.* properties for AutoPathExportTest
+                systemProperties System.properties.findAll { it.key.startsWith('auto.') }
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation project(':FtcRobotController')
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
+    implementation("dev.frozenmilk.sinister:Sloth:0.2.4")
+
+    implementation(name: 'ftclib-2.1.1', ext: 'aar')
+
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// ./gradlew cargoBuild needs to run every time the rust library updates
+//tasks.named("preBuild").configure {
+//    dependsOn tasks.matching { it.name.startsWith("cargoBuild") }
+//}

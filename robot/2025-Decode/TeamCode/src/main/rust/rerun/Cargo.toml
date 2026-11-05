@@ -1,0 +1,16 @@
+[package]
+name = "rerun"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rerun = "0.25.1"
+jni = "0.21.1"
+log = "0.4.28"
+android_logger = "0.15.1"
+euler = "0.4.1"
+quaternion = "2.0.0"
+
+[lib]
+name = "rerun"
+crate-type = ["cdylib"]

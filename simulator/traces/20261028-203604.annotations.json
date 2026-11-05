@@ -1,0 +1,21 @@
+{
+ "trace": "20261028-203604",
+ "settings": {
+  "match": "teleop",
+  "stage": "qual",
+  "referee": "rule",
+  "R0": "plate 8569 · Controller 1, robot-centric · fifo · AUTO default · tips only · 500 rpm · 30.5 cm · 7.0 kg · dual intake",
+  "R1": "plate 22377 · Planner · fifo · AUTO default · tips only · 500 rpm · 30.5 cm · 7.0 kg · dual intake",
+  "B0": "plate 772 · Planner · fifo · AUTO default · tips only · 500 rpm · 30.5 cm · 7.0 kg · dual intake",
+  "B1": "plate 5064 · Planner · fifo · AUTO default · tips only · 500 rpm · 30.5 cm · 7.0 kg · dual intake"
+ },
+ "notes": [
+  {
+   "t": 25.44,
+   "clock": 94.56,
+   "phase": "teleop",
+   "robot": "R0",
+   "text": "REFEREE: MAJOR FOUL, G421 PIN, 3 seconds. 8569 pinned 5064."
+  }
+ ]
+}
