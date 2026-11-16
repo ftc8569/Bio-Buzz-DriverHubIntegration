@@ -1,0 +1,29 @@
+{
+ "trace": "20261109-215345",
+ "settings": {
+  "match": "teleop",
+  "stage": "qual",
+  "referee": "rule",
+  "blueStrategy": "Wall sweep with a dedicated defender",
+  "R0": "plate 8569 · Controller 1, BioBuzzTeleOp · fifo · AUTO default · tips only · 500 rpm · 30.5 cm · 7.0 kg · dual intake · turret 360°, 360°/s",
+  "R1": "plate 22377 · Planner · fifo · AUTO default · tips only · 500 rpm · 30.5 cm · 7.0 kg · dual intake · turret 360°, 360°/s",
+  "B0": "plate 772 · Planner · fifo · AUTO default · tips only · 500 rpm · 30.5 cm · 7.0 kg · dual intake · turret 360°, 360°/s",
+  "B1": "plate 5064 · Planner · fifo · AUTO default · tips only · 500 rpm · 30.5 cm · 7.0 kg · dual intake · turret 360°, 360°/s"
+ },
+ "notes": [
+  {
+   "t": 72.23,
+   "clock": 47.77,
+   "phase": "teleop",
+   "robot": "B1",
+   "text": "REFEREE: MAJOR FOUL, G421 PIN, 3 seconds. 5064 pinned 22377."
+  },
+  {
+   "t": 75.25,
+   "clock": 44.75,
+   "phase": "teleop",
+   "robot": "B1",
+   "text": "REFEREE: MAJOR FOUL, G421 PIN, 6 seconds. 5064 pinned 22377."
+  }
+ ]
+}
