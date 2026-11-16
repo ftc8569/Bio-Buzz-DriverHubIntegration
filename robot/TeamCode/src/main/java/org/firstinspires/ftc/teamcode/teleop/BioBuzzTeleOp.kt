@@ -17,6 +17,7 @@ import dev.nextftc.core.commands.CommandManager
 import dev.nextftc.core.components.SubsystemComponent
 import dev.nextftc.ftc.NextFTCOpMode
 import com.qualcomm.hardware.lynx.LynxModule
+import com.qualcomm.robotcore.hardware.HardwareMap
 import com.pedropathing.localization.Localizer
 import com.pedropathing.revhub.localizers.PinpointLocalizer
 import org.firstinspires.ftc.teamcode.Subsytem.DriveSubsystem
@@ -25,7 +26,9 @@ import org.firstinspires.ftc.teamcode.Subsytem.FieldLocation
 import org.firstinspires.ftc.teamcode.Subsytem.ShooterSubsystem
 
 @TeleOp(name = "BioBuzz NextFTC Kotlin TeleOp")
-class BioBuzzTeleOp : NextFTCOpMode() {
+class BioBuzzTeleOp @JvmOverloads constructor(
+    private val runtime: TeleOpRuntime = FtcTeleOpRuntime
+) : NextFTCOpMode() {
     private lateinit var shootingDriveHold: ShootingDriveHold
     private lateinit var drive: DriveSubsystem
     private lateinit var intake: IntakeSubsystem
@@ -59,7 +62,7 @@ class BioBuzzTeleOp : NextFTCOpMode() {
     private val driveIntakeControls = DriveIntakeControls()
     private val shooterControls = ShooterControls()
     private val shooterPreset: Double get() = shooterControls.preset
-    private val shooterMode: ShooterSubsystem.ControlMode get() = shooterControls.mode
+    private val shooterMode: TeleopControlMode get() = shooterControls.mode
     private var currentShooterPower = 0.0
     private var currentIntakePower = 0.0
 
@@ -107,7 +110,7 @@ class BioBuzzTeleOp : NextFTCOpMode() {
     override fun onInit() {
         telemetry = JoinedTelemetry(
             timedTelemetry(telemetry, LoopStage.DS_TELEMETRY_UPDATE),
-            timedTelemetry(PanelsTelemetry.ftcTelemetry, LoopStage.PANELS_TELEMETRY_UPDATE)
+            timedTelemetry(runtime.panelsTelemetry(), LoopStage.PANELS_TELEMETRY_UPDATE)
         )
         telemetry.setMsTransmissionInterval(50)
         drive = DriveSubsystem(hardwareMap)
@@ -120,7 +123,7 @@ class BioBuzzTeleOp : NextFTCOpMode() {
         intake.enablePhasedIo()
         shooter.enablePhasedIo()
         // One physical localizer, using exactly the Pedro calibration used before this refactor.
-        pinpoint = PinpointLocalizer(hardwareMap, Constants.localizerConfig)
+        pinpoint = runtime.localizer(hardwareMap)
         shootingDriveHold = ShootingDriveHold(Constants.create(
             snapshotLocalizer, BufferedMecanum { powers, threshold -> drive.requestWheelPowers(powers, threshold) }))
         hubs = hardwareMap.getAll(LynxModule::class.java)
@@ -130,6 +133,21 @@ class BioBuzzTeleOp : NextFTCOpMode() {
         hardwareFrame = HardwareFrame(::readInputs, ::writeOutputs)
         addComponents(SubsystemComponent(drive, intake, shooter))
         shooter.startVoltagePolling()
+    }
+
+    interface TeleOpRuntime {
+        fun panelsTelemetry(): Telemetry
+        fun localizer(hardwareMap: HardwareMap): Localizer
+        fun holdPositionWhileShooting() = true
+        fun outputsCommitted() = Unit
+        fun logTiming(message: String) = Unit
+    }
+
+    private object FtcTeleOpRuntime : TeleOpRuntime {
+        override fun panelsTelemetry(): Telemetry = PanelsTelemetry.ftcTelemetry
+        override fun localizer(hardwareMap: HardwareMap): Localizer =
+            PinpointLocalizer(hardwareMap, Constants.localizerConfig)
+        override fun logTiming(message: String) = RobotLog.ii("BioBuzzLoop", message)
     }
 
     override fun onStartButtonPressed() {
@@ -202,10 +220,11 @@ class BioBuzzTeleOp : NextFTCOpMode() {
                 rotatingToBlueHive = false
             }
             val holdPose = Pose(location.xInches, location.yInches, location.headingRadians)
-            val holding = if (shooting || shootingDriveHold.active) {
-                profiler.measure(LoopStage.DRIVE_HOLD) { shootingDriveHold.update(shooting, holdPose) }
+            val holdPosition = shooting && runtime.holdPositionWhileShooting()
+            val holding = if (holdPosition || shootingDriveHold.active) {
+                profiler.measure(LoopStage.DRIVE_HOLD) { shootingDriveHold.update(holdPosition, holdPose) }
             } else {
-                shootingDriveHold.update(shooting, holdPose)
+                shootingDriveHold.update(false, holdPose)
             }
             if (!holding) {
                 drive.drive(-g1.left_stick_y.toDouble(), g1.left_stick_x.toDouble(), turn)
@@ -379,7 +398,7 @@ class BioBuzzTeleOp : NextFTCOpMode() {
                         String.format(Locale.US, "avg=%.3f ms max=%.3f ms n=%d",
                             sample.averageMs, sample.maxMs, sample.calls)
                 }
-                RobotLog.ii("BioBuzzLoop", timingRows.joinToString("; ") { "${it.first}: ${it.second}" })
+                runtime.logTiming(timingRows.joinToString("; ") { "${it.first}: ${it.second}" })
             }
             // Reuse formatted strings between reports. Totals include their child stages.
             for ((label, value) in timingRows) telemetry.addData(label, value)
@@ -412,6 +431,7 @@ class BioBuzzTeleOp : NextFTCOpMode() {
         profiler.measure(LoopStage.DRIVE_OUTPUT) { drive.commitOutputs() }
         shooter.commitOutputs()
         profiler.measure(LoopStage.INTAKE_OUTPUT) { intake.commitOutputs() }
+        runtime.outputsCommitted()
     }
 
     /** Try every safe output even if another device throws; never rely on cached equality. */

@@ -8,7 +8,7 @@ import com.qualcomm.robotcore.hardware.Servo
 import com.qualcomm.robotcore.hardware.configuration.annotations.MotorType
 import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigurationType
 import org.firstinspires.ftc.teamcode.hardware.BioBuzzShooterMotor
-import org.firstinspires.ftc.teamcode.Subsytem.ShooterSubsystem.ControlMode
+import org.firstinspires.ftc.teamcode.teleop.TeleopControlMode
 import org.firstinspires.ftc.teamcode.teleop.FeedControls
 import org.firstinspires.ftc.teamcode.diagnostics.LoopProfiler
 import org.firstinspires.ftc.teamcode.diagnostics.LoopStage
@@ -71,7 +71,7 @@ class ShooterSubsystemTest {
         }
 
         // Fixed test target: 0.64 * 4500 = 2880 RPM, independent of the operator preset.
-        fun step(ms: Long = 0, power: Double = 0.64, mode: ControlMode = ControlMode.VELOCITY_LQR) {
+        fun step(ms: Long = 0, power: Double = 0.64, mode: TeleopControlMode = TeleopControlMode.VELOCITY_LQR) {
             now += ms * 1_000_000
             // Publish a sample deterministically; production does this on the poller.
             shooter.batteryVoltage.pollOnce()
@@ -112,7 +112,7 @@ class ShooterSubsystemTest {
     @Test fun `control loops never read voltage sensors`() {
         val rig = Rig()
         repeat(10) {
-            rig.shooter.updateShot(0.5, ControlMode.MANUAL_POWER)
+            rig.shooter.updateShot(0.5, TeleopControlMode.MANUAL_POWER)
             rig.shooter.setFlywheelPower(-0.5)
             rig.shooter.setFlywheelPower(0.0)
         }
@@ -125,11 +125,11 @@ class ShooterSubsystemTest {
         rig.shooter.batteryVoltage.pollOnce()
         val reads = rig.voltageReads
         rig.voltage = 14.0
-        rig.shooter.updateShot(0.5, ControlMode.MANUAL_POWER)
+        rig.shooter.updateShot(0.5, TeleopControlMode.MANUAL_POWER)
         assertEquals(0.6, rig.power1, 1e-9)
         assertEquals(reads, rig.voltageReads)
         rig.shooter.batteryVoltage.pollOnce()
-        rig.shooter.updateShot(0.5, ControlMode.MANUAL_POWER)
+        rig.shooter.updateShot(0.5, TeleopControlMode.MANUAL_POWER)
         assertEquals(0.5 * 12.0 / 14.0, rig.power1, 1e-9)
     }
 
@@ -139,7 +139,7 @@ class ShooterSubsystemTest {
         val profiler = LoopProfiler { clock }
         rig.shooter.loopProfiler = profiler
         `when`(rig.motor1.currentPosition).thenAnswer { clock += 3_000_000; 0 }
-        rig.shooter.updateShot(0.5, ControlMode.MANUAL_POWER)
+        rig.shooter.updateShot(0.5, TeleopControlMode.MANUAL_POWER)
         assertEquals(0.5, rig.power1, 0.0)
         assertEquals(0, rig.voltageReads)
         // The worker uses the same profiler, with an explicitly separate background stage.
@@ -168,13 +168,13 @@ class ShooterSubsystemTest {
     @Test fun `manual and reverse power are normalized and saturated`() {
         val rig = Rig()
         rig.voltage = 10.0
-        rig.step(power = 0.5, mode = ControlMode.MANUAL_POWER)
+        rig.step(power = 0.5, mode = TeleopControlMode.MANUAL_POWER)
         assertEquals(0.6, rig.power1, 1e-9)
         assertEquals(0.6, rig.power2, 1e-9)
         rig.shooter.setFlywheelPower(-0.5)
         assertEquals(-0.6, rig.power1, 1e-9)
         assertEquals(-0.6, rig.power2, 1e-9)
-        rig.step(power = 1.0, mode = ControlMode.MANUAL_POWER)
+        rig.step(power = 1.0, mode = TeleopControlMode.MANUAL_POWER)
         assertEquals(1.0, rig.power1, 0.0)
         rig.shooter.setFlywheelPower(-1.0)
         assertEquals(-1.0, rig.power1, 0.0)
@@ -186,12 +186,12 @@ class ShooterSubsystemTest {
         val rig = Rig()
         rig.voltage = 14.0
         rig.otherVoltage = 10.0
-        rig.step(power = 0.5, mode = ControlMode.MANUAL_POWER)
+        rig.step(power = 0.5, mode = TeleopControlMode.MANUAL_POWER)
         assertEquals(0.6, rig.power1, 1e-9)
         for (invalid in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY)) {
             rig.voltage = invalid
             rig.otherVoltage = invalid
-            rig.step(power = 0.5, mode = ControlMode.MANUAL_POWER)
+            rig.step(power = 0.5, mode = TeleopControlMode.MANUAL_POWER)
             assertEquals(0.5, rig.power1, 0.0)
             assertEquals(0.5, rig.power2, 0.0)
         }
@@ -258,9 +258,9 @@ class ShooterSubsystemTest {
         assertTrue(rig.shooter.blockerOpen)
         assertFalse(rig.shooter.atSpeed)
         assertEquals(0.64, FeedControls.intakePower(false, 0.0, 0.64, 0.64,
-            ControlMode.VELOCITY_LQR, rig.shooter.feedReady, false), 0.0)
+            TeleopControlMode.VELOCITY_LQR, rig.shooter.feedReady, false), 0.0)
         assertEquals(0.0, FeedControls.intakePower(true, 0.0, 0.64, 0.64,
-            ControlMode.VELOCITY_LQR, rig.shooter.feedReady, false), 0.0)
+            TeleopControlMode.VELOCITY_LQR, rig.shooter.feedReady, false), 0.0)
         rig.rpm(3025.0, 2880.0)
         rig.step(20)
         assertTrue(rig.shooter.feedReady)
@@ -288,9 +288,9 @@ class ShooterSubsystemTest {
         rig.rpm(2880.0)
         rig.step(20)
         assertTrue(rig.shooter.feedReady)
-        rig.shooter.setControlMode(ControlMode.MANUAL_POWER)
+        rig.shooter.setControlMode(TeleopControlMode.MANUAL_POWER)
         assertFalse(rig.shooter.feedReady)
-        rig.shooter.setControlMode(ControlMode.VELOCITY_LQR)
+        rig.shooter.setControlMode(TeleopControlMode.VELOCITY_LQR)
         rig.rpm(2000.0)
         rig.step(20)
         assertFalse(rig.shooter.feedReady)
@@ -349,11 +349,11 @@ class ShooterSubsystemTest {
 
     @Test fun `manual mode runs raw power and switching or releasing closes feeding`() {
         val rig = Rig()
-        rig.step(mode = ControlMode.MANUAL_POWER)
+        rig.step(mode = TeleopControlMode.MANUAL_POWER)
         assertEquals(0.64, rig.power1, 0.0)
         rig.shooter.setManualBlockerOpen(true)
         assertTrue(rig.shooter.blockerOpen)
-        rig.step(20, mode = ControlMode.VELOCITY_LQR)
+        rig.step(20, mode = TeleopControlMode.VELOCITY_LQR)
         assertFalse(rig.shooter.blockerOpen)
         rig.shooter.setFlywheelPower(0.0)
         assertEquals(0.0, rig.power1, 0.0)
@@ -391,8 +391,8 @@ class ShooterSubsystemTest {
     @Test fun `legacy PID mode name delegates to LQR for old autonomous callers`() {
         val rig = Rig()
         rig.rpm(2880.0)
-        rig.shooter.updateShot(0.64, ControlMode.VELOCITY_PID)
-        assertEquals(ControlMode.VELOCITY_LQR, rig.shooter.controlMode)
+        rig.shooter.updateShot(0.64, TeleopControlMode.VELOCITY_PID)
+        assertEquals(TeleopControlMode.VELOCITY_LQR, rig.shooter.controlMode)
         assertEquals(ShooterLqrTuning.kV * 2880.0 / 12.0, rig.power1, 1e-9)
     }
 

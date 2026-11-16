@@ -51,8 +51,8 @@ class PhasedSubsystemTest {
         verify(m1).velocity
         verify(m2).velocity
         clearInvocations(m1, m2, servo)
-        shooter.setControlMode(ShooterSubsystem.ControlMode.MANUAL_POWER)
-        shooter.updateShot(0.5, ShooterSubsystem.ControlMode.MANUAL_POWER)
+        shooter.setControlMode(TeleopControlMode.MANUAL_POWER)
+        shooter.updateShot(0.5, TeleopControlMode.MANUAL_POWER)
         shooter.setManualBlockerOpen(true)
         assertEquals(0.5, shooter.flywheelPower1, 0.0)
         assertEquals(0.65, shooter.blockerCommandedPosition, 0.0)
@@ -104,13 +104,13 @@ class PhasedSubsystemTest {
         `when`(m1.velocity).thenReturn(200.0)
         shooter.batteryVoltage.pollOnce() // Simulate the worker changing its cache mid-frame.
         clearInvocations(m1, m2, servo, voltage)
-        shooter.updateShot(0.5, ShooterSubsystem.ControlMode.MANUAL_POWER)
+        shooter.updateShot(0.5, TeleopControlMode.MANUAL_POWER)
         assertEquals(100.0, shooter.measuredTicksPerSecond1, 0.0)
         verifyNoInteractions(m1, m2, servo, voltage)
         shooter.commitOutputs()
         verify(m1).power = 0.5
         shooter.beginFrame()
-        shooter.updateShot(0.5, ShooterSubsystem.ControlMode.MANUAL_POWER)
+        shooter.updateShot(0.5, TeleopControlMode.MANUAL_POWER)
         assertEquals(200.0, shooter.measuredTicksPerSecond1, 0.0)
         shooter.commitOutputs()
         verify(m1).power = 0.6

@@ -1,12 +1,12 @@
 package org.firstinspires.ftc.teamcode.teleop
 
-import org.firstinspires.ftc.teamcode.Subsytem.ShooterSubsystem.ControlMode
+import org.firstinspires.ftc.teamcode.teleop.TeleopControlMode
 import org.junit.Assert.*
 import org.junit.Test
 
 class FeedControlsTest {
     private fun feed(ready: Boolean, manual: Double = 0.0, b: Boolean = false,
-                     mode: ControlMode = ControlMode.VELOCITY_LQR,
+                     mode: TeleopControlMode = TeleopControlMode.VELOCITY_LQR,
                      shooterPower: Double = 0.66, stop: Boolean = false): Double =
         FeedControls.intakePower(stop, manual, shooterPower, 0.66, mode, ready, b)
 
@@ -28,15 +28,15 @@ class FeedControlsTest {
     @Test fun `ordinary collection reverse jam clearing and manual override remain available`() {
         assertEquals(0.7, feed(false, manual = 0.7, shooterPower = 0.0), 0.0)
         assertEquals(-0.8, feed(false, manual = -0.8), 0.0)
-        assertEquals(0.7, feed(false, manual = 0.7, b = true, mode = ControlMode.MANUAL_POWER), 0.0)
-        assertEquals(0.0, feed(false, manual = 0.7, mode = ControlMode.MANUAL_POWER), 0.0)
+        assertEquals(0.7, feed(false, manual = 0.7, b = true, mode = TeleopControlMode.MANUAL_POWER), 0.0)
+        assertEquals(0.0, feed(false, manual = 0.7, mode = TeleopControlMode.MANUAL_POWER), 0.0)
         assertEquals(0.66, feed(true, manual = Double.NaN), 0.0)
     }
     @Test fun `drive minimum raises forward collection without overriding safety or reverse`() {
         fun moving(manual: Double = 0.0, shooting: Double = 0.0,
                    stop: Boolean = false, ready: Boolean = false): Double =
             FeedControls.intakePower(stop, manual, shooting, 0.1,
-                ControlMode.VELOCITY_LQR, ready, false, minimumPower = 0.2)
+                TeleopControlMode.VELOCITY_LQR, ready, false, minimumPower = 0.2)
         assertEquals(0.2, moving(), 0.0)
         assertEquals(0.2, moving(manual = 0.1), 0.0)
         assertEquals(0.8, moving(manual = 0.8), 0.0)

@@ -1,6 +1,6 @@
 package org.firstinspires.ftc.teamcode.teleop
 
-import org.firstinspires.ftc.teamcode.Subsytem.ShooterSubsystem.ControlMode
+import org.firstinspires.ftc.teamcode.teleop.TeleopControlMode
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -21,7 +21,7 @@ class ShooterControlsTest {
 
     @Test fun `starts in PID and manual shooter runs only while Y is held`() {
         val controls = ShooterControls()
-        assertEquals(ControlMode.VELOCITY_LQR, controls.mode)
+        assertEquals(TeleopControlMode.VELOCITY_LQR, controls.mode)
         assertEquals(0.72, controls.preset, 1e-9)
         assertEquals(0.0, controls.requestedPower(false, false), 1e-9)
         assertEquals(controls.preset, controls.requestedPower(false, true), 1e-9)
@@ -30,16 +30,16 @@ class ShooterControlsTest {
             controls.update(true, false, false)
             assertEquals(controls.preset, controls.requestedPower(false, false), 1e-9)
         }
-        assertEquals(ControlMode.MANUAL_POWER, controls.mode)
+        assertEquals(TeleopControlMode.MANUAL_POWER, controls.mode)
         assertEquals(-0.8, controls.requestedPower(true, false), 1e-9)
         controls.update(false, false, false)
-        assertEquals(ControlMode.VELOCITY_LQR, controls.mode)
+        assertEquals(TeleopControlMode.VELOCITY_LQR, controls.mode)
         assertEquals(0.0, controls.requestedPower(false, false), 1e-9)
         assertEquals(controls.preset, controls.requestedPower(false, true), 1e-9)
         controls.update(true, false, false)
-        assertEquals(ControlMode.MANUAL_POWER, controls.mode)
+        assertEquals(TeleopControlMode.MANUAL_POWER, controls.mode)
         assertEquals(controls.preset, controls.requestedPower(false, false), 1e-9)
-        assertEquals(ControlMode.VELOCITY_LQR, ShooterControls().mode)
+        assertEquals(TeleopControlMode.VELOCITY_LQR, ShooterControls().mode)
     }
 
     @Test fun `preset changes only on edges and stays within motor power range`() {

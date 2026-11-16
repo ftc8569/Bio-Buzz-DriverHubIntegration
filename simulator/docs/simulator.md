@@ -53,19 +53,33 @@ default TELEOP tree in TELEOP. For how the trees work, see [Behavior-tree polici
 | --- | --- | --- |
 | AUTO | A behavior tree in `src/auto/trees/auto/`, for every robot | **AUTO plan** in the robot config |
 | TELEOP | The default TELEOP tree, `src/auto/trees/teleop/teleop-default.json`: TIPS, and FLOWERS from the time that **TELEOP plan** sets | **Driver**: Planner |
-| TELEOP | A person with controller 1 or controller 2. Only the red robots can have a human driver. | **Driver**: Controller 1 or Controller 2 |
+| TELEOP | A person with controller 1 or controller 2. On localhost, controller input runs through `BioBuzzTeleOp` in a JVM with fake FTC hardware; if that bridge is unavailable, the shared Kotlin controls in `robot/TeleOpCore` provide the browser fallback. R0 always uses Controller 1, and only red robots can have a human driver. | **Driver**: Controller 1 is fixed to R0 |
 
 ### Robot config
+
+To run code from the selected FTC project locally, start `npm run teleop:jvm` from `simulator` before `npm run dev`. The bridge launches an isolated JVM worker for each human-driven robot and returns its normalized outputs to the browser physics simulation. The shooter encoder feedback uses a simulated flywheel response; game-piece trajectories and robot physics remain in the browser. `robot/TeleOpCore` supplies the browser-only fallback and is rebuilt with `npm run teleop:build`. R0 is always driven by Controller 1; Controller 1 cannot be assigned to another robot. Every robot uses a turret-mounted single FIFO shooter, with turret range and turn rate adjustable in the config.
+
+### Changing the TELEOP code project
+
+The bridge launcher reads `simulator/robot-bridge.json`. Change `projectDir` to a path relative to the repository root or to an absolute path. The default is `robot`. `gradleTask` and `bridgeTest` select the Gradle test that starts the bridge; most projects can keep the defaults if they use the same FTC module layout and test class. Stop and restart `npm run teleop:jvm` after changing this file.
+
+The selected project's bridge test must implement the simulator protocol:
+
+- Listen on `127.0.0.1:8765` and accept `POST /tick?robot=0|1`.
+- Read URL-encoded fields `axes`, `buttons`, `x`, `z`, `heading`, and `dt`.
+- Return JSON fields `forward`, `strafeRight`, `turnRight`, `intakePower`, and `shooting`.
+
+The bridge test is responsible for connecting those inputs to that project's OpMode, using fake FTC hardware, and translating its outputs to the normalized fields. Pointing at a folder alone does not adapt an arbitrary OpMode. A compatible project changes the TELEOP control code only: AUTO still comes from `src/auto/trees/auto/`, and robot physics and configuration remain in this simulator.
+
+### Match countdown audio
+
+Place a start clip at `public/sounds/start_countdown.mp3`. When that clip plays, the match clock starts at its `ended` event. If the clip is missing, the simulator uses a generated spoken-and-tone countdown and starts after 3 seconds. Disabling sound starts the match immediately.
 
 Every MATCH has four robots: R0, R1, B0, and B1. To configure a robot before a MATCH, click the gear icon next to
 its number in the scoreboard, click its card in the game setup, or right-click the robot. The popup sets the following:
 
-- The number plate, the driver, and the stick frame for a human driver, which is field-centric by default.
-- The shooter's release, where it launches from, and the intake layout: front, or front and rear. A shooter
-  launches from the rear end, from both ends, or from a turret. The turret aims at the raised CELL whatever the
-  robot's heading, with full range of motion and an instant slew, so it's an upper bound on what a real turret does.
-  On all four robots it adds 39.4 ± 13.6 combined points over 24 seeds (`e79-turret-all`). The popup also sets a
-  turret's range of motion and turn rate: a turret with 180° of range at 180°/s adds 33.9 ± 13.3.
+- The number plate and driver. R0 is always driven by Controller 1; other red robots can use Controller 2, keyboard, or the planner. Gamepad driving follows BioBuzzTeleOp's robot-relative controls.
+- The intake layout: front, or front and rear. All robots have a turret-mounted single FIFO shooter that aims at the raised CELL while the chassis moves. The popup sets the turret's range of motion and turn rate.
 - The launcher's shot-to-shot error as one standard deviation each: elevation, azimuth, and launch speed. Chips fill
   in 1, 3, or 5 times the reference launcher.
 - The intake success probability, the AUTO plan, the TELEOP plan, and the defense policy.
@@ -203,12 +217,20 @@ The **Referee** list also has an off setting.
 
 ### Sounds
 
-`src/audio.ts` plays the cues of Table 9-1 of the Competition Manual. The cues
-are synthesized, and speech uses the browser's voice. FIRST's sound files
-aren't bundled. To use your own files, put them in `public/sounds/` with these
-names and a `.wav` or `.mp3` extension: `start_countdown`, `match_start`,
-`auto_end`, `pick_up_controllers`, `countdown`, `teleop_start`,
-`flowers_unlock`, `endgame`, and `match_end`.
+The setup's **Match type** selects a full MATCH (AUTO, transition, then TELEOP)
+or TELEOP only. `src/audio.ts` plays the Competition Manual's field cue events
+at their simulated match transitions. The built-in tones and spoken cues are
+approximations; official recordings are not bundled. Select **Load official
+sound clips** and choose the FTC audio files to use them for the current browser
+session. File names must match the cue, with a `.wav` or `.mp3` extension:
+`start_countdown`, `match_start`, `auto_end`, `pick_up_controllers`,
+`countdown`, `teleop_start`, `flowers_unlock`, `endgame`, `match_end`, or
+`foul`. For a local site build, recordings can instead be placed in
+`public/sounds/` with those names.
+
+The blue alliance selects a strategy from its match seed each time the field is
+reset. Strategies vary the AUTO routines, FLOWER timing, and TELEOP defense;
+the chosen strategy is shown in **Game setup** and saved in the match trace.
 
 ### FLOWER doctrine
 

@@ -11,3 +11,6 @@ plugins {
 
 include ':FtcRobotController'
 include ':TeamCode'
+include ':TeleOpCore'
+
+project(':TeleOpCore').projectDir = file('TeleOpCore')

@@ -38,16 +38,25 @@ You need Node.js 20 or later.
 
 | Input | Action |
 | --- | --- |
-| Left stick | Drive and strafe |
+| Left stick | Robot-relative drive and strafe |
 | Right stick X | Turn |
-| LB and RB | Shoot NECTAR and shoot POLLEN |
-| LT and RT | Place POLLEN and place NECTAR in a FLOWER |
+| RB | Shoot |
+| Hold Y | Manual shooting mode |
+| LB | Reverse shooter |
+| LT and RT | Reverse and run intake |
+| A and B | Stop intake and open blocker |
+| Left-stick click | Toggle drive intake assist |
+| D-pad up/down | Adjust shooter preset |
 | Gear icon, or a right-click on a robot | Open the robot config |
 | Enter, R, C, M, V | Start, reset, change the camera, mark a moment, and review the match |
 | Space, left arrow, right arrow | Play or pause, and go to the previous or the next mark |
 
 To run the tests, run `npm test`. They cover the HIVE calibration, the drivetrain, the behavior-tree runtime, the AUTO trees, the referee, and
 full scripted matches, without a browser.
+
+For local simulation, start `npm run teleop:jvm` in one terminal and `npm run dev` in another. By default, the JVM bridge runs `BioBuzzTeleOp` from the FTC project selected in `robot-bridge.json` against fake hardware. If the bridge is unavailable (including on the deployed site), the browser uses the generated shared Kotlin controls instead. After editing `robot/TeleOpCore`, regenerate that fallback module with `npm run teleop:build`. See [the bridge guide](docs/simulator.md#changing-the-teleop-code-project) to switch FTC projects.
+
+The FTC Decode clip in `public/sounds/start_countdown.mp3` plays during the start countdown. The match timer starts when the clip ends; if no clip is available, the simulator uses its generated 3-second countdown.
 
 ## Run matches without a browser
 

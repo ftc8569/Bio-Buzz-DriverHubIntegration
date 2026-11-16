@@ -13,6 +13,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/migrate-d1.mjs",
+    "teleop:build": "node scripts/build-teleop-core.mjs",
+    "teleop:jvm": "node scripts/run-jvm-teleop.mjs",
     "test": "vitest run",
     "site": "python3 scripts/build-site.py"
   },

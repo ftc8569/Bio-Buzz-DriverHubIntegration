@@ -22,11 +22,19 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Build shared Kotlin teleop controls
+        run: npm run teleop:build
+      - name: Check that the generated teleop module is fresh
+        run: git diff --exit-code -- src/teleop/generated
       - name: Type-check
         run: npx tsc --noEmit
       - name: Test

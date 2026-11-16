@@ -5,7 +5,7 @@ import com.pedropathing.follower.Follower
 import com.pedropathing.math.Pose
 import org.firstinspires.ftc.teamcode.Subsytem.IntakeSubsystem
 import org.firstinspires.ftc.teamcode.Subsytem.ShooterSubsystem
-import org.firstinspires.ftc.teamcode.Subsytem.ShooterSubsystem.ControlMode
+import org.firstinspires.ftc.teamcode.teleop.TeleopControlMode
 import org.junit.Assert.*
 import org.junit.Test
 import org.mockito.ArgumentMatchers.anyDouble
@@ -36,7 +36,7 @@ class ShootCommandTest {
         rig.step(5000)
         assertEquals(0.0, rig.power, 0.0)
         assertFalse(rig.command.done())
-        verify(rig.shooter).updateShot(0.72, ControlMode.VELOCITY_LQR)
+        verify(rig.shooter).updateShot(0.72, TeleopControlMode.VELOCITY_LQR)
         rig.ready = true
         rig.step(6000)
         rig.step(6099)

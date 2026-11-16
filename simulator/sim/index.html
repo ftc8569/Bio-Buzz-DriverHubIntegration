@@ -40,6 +40,7 @@
   .mhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; } .modal h2 { margin-top: 10px; } .modal .mhead h2 { margin: 0; color: var(--fg); }
   #setup > .panel { width: 620px; max-width: calc(100vw - 24px); } .rowhead { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; } .modal .rowhead h2 { margin: 0; } .rowhead button { width: auto; margin: 0; }
   .modal .btns { display: flex; gap: 6px; } #nsaved { color: var(--dim); font-size: 11px; margin-top: 6px; }
+  #setup [data-match-mode][aria-pressed="true"] { background: var(--ok); color: #0b1a10; border-color: var(--ok); font-weight: 700; }
   #helpbox > .panel { width: 540px; max-width: calc(100vw - 24px); } .cols { display: flex; flex-wrap: wrap; column-gap: 24px; } .cols > div { flex: 1 1 220px; }
   .keys { color: var(--dim); font-size: 12px; line-height: 1.6; } .keys b { color: var(--fg); font-weight: 600; } .keys.grid { display: grid; grid-template-columns: max-content 1fr; column-gap: 10px; }
   #pad { color: var(--dim); font-size: 12px; margin-top: 4px; } .links { margin-top: 12px; font-size: 12px; } .links a { color: var(--fg); }
@@ -183,7 +184,12 @@
   <div class="mhead"><h2 id="setuphead">Game setup</h2><button class="ib" data-close title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
   <div class="cols"><div>
     <h2>Match</h2>
-    <label title="This simulator runs TELEOP only.">Period <select id="mode"><option value="teleop">TELEOP 2:00</option></select></label>
+    <div class="btns" role="group" aria-label="Match type">
+      <button type="button" data-match-mode="full" aria-pressed="true" title="Run AUTO, the driver transition, and TELEOP.">AUTO + TELEOP</button>
+      <button type="button" data-match-mode="teleop" aria-pressed="false" title="Skip AUTO and run TELEOP only.">TELEOP only</button>
+    </div>
+    <select id="mode" class="hidden" aria-hidden="true" tabindex="-1"><option value="full">AUTO + TELEOP</option><option value="teleop">TELEOP only</option></select>
+    <div id="bluestrategy" style="color:var(--dim);font-size:11px;margin:6px 0">Blue AI strategy</div>
     <label title="In a playoff MATCH there are no ranking points, so the planner maximizes points alone.">Stage <select id="stage"><option value="qual">Qualification</option><option value="playoff">Playoff</option></select></label>
     <h2>This match</h2>
     <div class="btns"><button id="nexport" title="Downloads the notes as Markdown and the match trace as JSON.">Export</button><button id="ncopy" title="Copies the path of the annotation file in the repository.">Copy notes path</button></div>
@@ -193,6 +199,8 @@
     <label>Camera <select id="camera"><option value="driver">Driver station</option><option value="overhead">Overhead</option><option value="chase">Chase</option><option value="audience">Audience</option></select></label>
     <label>Units <select id="units"><option value="metric">Metric</option><option value="us">US</option></select></label>
     <label>Sound <select id="sound"><option value="on">On</option><option value="off">Off</option></select></label>
+    <div class="btns"><button id="loadsounds" type="button" title="Load FTC audio clips named for their cue, such as match_start.wav or endgame.mp3.">Load official sound clips</button><input id="soundfiles" type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" multiple hidden></div>
+    <div id="soundstatus" role="status" style="color:var(--dim);font-size:11px;margin-top:4px">Built-in cues play until official clips are loaded.</div>
     <label title="Shows a robot's behavior tree: the running nodes, and each other node's last result. It follows the review cursor too.">Tree view <select id="treeview"><option value="off">Off</option><option value="on">On</option></select></label>
     <label title="Draws the AUTO plan of the robot that the view follows as a dashed orange line, and the path that the planner drives in blue. The AUTO editor always draws them.">AUTO paths <select id="autopaths"><option value="on">On</option><option value="off">Off</option></select></label>
     <label>Referee <select id="referee"><option value="rule">PINS (G421)</option><option value="off">Off</option></select></label>
@@ -204,11 +212,10 @@
 <div id="botcfg" class="panel hidden"><h2 id="bchead"></h2>
   <label>Number plate <input id="bcplate" type="text" maxlength="6"></label>
   <label id="bcdriverrow">Driver <select id="bcdriver"><option value="planner">Planner</option><option value="pad1">Controller 1</option><option value="pad2">Controller 2</option><option value="keyboard">Keyboard (WASD)</option></select></label>
-  <label>Shooter <select id="bcshooter"><option value="dual">Dual, by type</option><option value="fifo">Single, FIFO</option><option value="catapult">Catapult, all 4</option></select></label>
   <label>Intake <select id="bcintake"><option value="front">Front</option><option value="dual">Front and rear</option></select></label>
-  <label title="A turret aims each launch at the raised CELL, whatever the robot's heading, with full range of motion and an instant slew: an upper bound on what a turret can do.">Launches from <select id="bcends"><option value="one">The rear end</option><option value="both">Both ends</option><option value="turret">A turret</option></select></label>
-  <label id="bcturretrow" title="The turret's range of motion, centered on the shooter's facing, and its top turn rate. An empty turn rate is an instant slew.">Turret range, ° <input id="bcturretrange" type="number" min="30" max="360" step="5"></label>
-  <label id="bcslewrow">Turret turn rate, °/s <input id="bcturretslew" type="number" min="10" max="3600" step="10" placeholder="instant"></label>
+  <div style="color:var(--dim);font-size:11px;margin:6px 0">Turret-mounted single shooter · FIFO</div>
+  <label title="The turret's range of motion, centered on the shooter's facing.">Turret range, ° <input id="bcturretrange" type="number" min="30" max="360" step="5"></label>
+  <label title="The turret's maximum turn rate.">Turret turn rate, °/s <input id="bcturretslew" type="number" min="10" max="3600" step="10"></label>
   <label>AUTO plan <select id="bcauto"></select></label>
   <button id="bcedit" type="button" title="Opens the AUTO editor on this robot. Plans are written in red's frame, and blue robots run them rotated 180°.">Edit AUTO paths</button>
   <label>TELEOP plan <select id="bcplan"><option value="0">Keep tipping</option><option value="30">FLOWERS from 30 s</option><option value="45">FLOWERS from 45 s</option><option value="66">FLOWERS from 66 s</option></select></label>
@@ -223,18 +230,18 @@
   <label><span id="bcsizelabel">Chassis, square, cm</span> <input id="bcsize" type="number" step="0.1"></label>
   <label><span id="bcmasslabel">Mass, kg</span> <input id="bcmass" type="number" step="0.1"></label>
   <div id="bcnote" style="color:var(--dim);font-size:11px;margin-top:4px"></div>
-  <div class="btns"><button id="bcdone" class="primary">Done</button><button id="bcdefault" title="A four-element catapult, 30 cm (12 in.), 7 kg (15.4 lb), 500 rpm, and intakes at both ends.">Meta build</button><button id="bcbaseline" title="The reference robot of the experiments: 38 cm (15 in.), 10 kg (22 lb), 600 rpm, two at a time, and a front intake.">Baseline</button></div>
+  <div class="btns"><button id="bcdone" class="primary">Done</button><button id="bcdefault" title="A single FIFO turret shooter, 30 cm (12 in.), 7 kg (15.4 lb), 500 rpm, and intakes at both ends.">Meta build</button><button id="bcbaseline" title="The reference drivetrain and front intake, with a single FIFO turret shooter.">Baseline</button></div>
 </div>
 <div id="tree" class="panel hidden"><h2 id="treehead"></h2><div id="treebots"></div><div id="treebody"></div></div>
 <div id="helpbox" class="modal hidden"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="helphead">
   <div class="mhead"><h2 id="helphead">Help</h2><button class="ib" data-close title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
   <div class="cols"><div>
     <h2>Controller</h2>
-    <div class="keys grid"><b>Left stick</b><span>Drive and strafe</span><b>Right stick</b><span>Turn</span><b>LB</b><span>Shoot NECTAR</span><b>RB</b><span>Shoot POLLEN</span><b>LT</b><span>Place POLLEN in a FLOWER</span><b>RT</b><span>Place NECTAR in a FLOWER</span><b>Start</b><span>Start the MATCH</span><b>View</b><span>Change the camera</span></div>
+    <div class="keys grid"><b>Left stick</b><span>Robot-relative drive and strafe</span><b>Right stick X</b><span>Turn</span><b>RB</b><span>Shoot</span><b>Hold Y</b><span>Manual shooting mode</span><b>LB</b><span>Reverse shooter</span><b>LT / RT</b><span>Reverse / run intake</span><b>A / B</b><span>Stop intake / open blocker</span><b>Left-stick click</b><span>Toggle intake assist</span><b>D-pad</b><span>Adjust shooter preset</span><b>Start</b><span>Start the MATCH</span><b>View</b><span>Change the camera</span></div>
     <div id="pad"></div>
   </div><div>
     <h2>Keys</h2>
-    <div class="keys grid"><b>W / S</b><span>Keyboard driver: forward / back</span><b>A / D</b><span>Keyboard driver: turn</span><b>Q / E</b><span>Keyboard driver: strafe</span><b>Space</b><span>Play or pause</span><b>Enter</b><span>Start the MATCH</span><b>R</b><span>Reset the field</span><b>Left arrow</b><span>Previous mark</span><b>Right arrow</b><span>Next mark</span><b>M</b><span>Mark this moment</span><b>V</b><span>Review, or go back to live</span><b>C</b><span>Change the camera</span><b>Esc</b><span>Close this box</span></div>
+    <div class="keys grid"><b>W / S</b><span>Keyboard driver: forward / back</span><b>A / D</b><span>Keyboard driver: turn</span><b>Q / E or ← / →</b><span>Keyboard driver: strafe during a MATCH</span><b>Space</b><span>Play or pause</span><b>Enter</b><span>Start the MATCH</span><b>R</b><span>Reset the field</span><b>Left / right arrow</b><span>Previous / next mark outside a live MATCH</span><b>M</b><span>Mark this moment</span><b>V</b><span>Review, or go back to live</span><b>C</b><span>Change the camera</span><b>Esc</b><span>Close this box</span></div>
   </div></div>
   <h2>Mouse</h2>
   <div class="keys grid"><b>Gear icon</b><span>Robot config. The icons are in the scoreboard and the game setup.</span><b>Right-click a robot</b><span>Robot config</span><b>Click the floor</b><span>The field position</span><b>Click a robot</b><span>In the review, adds a note at the cursor</span></div>

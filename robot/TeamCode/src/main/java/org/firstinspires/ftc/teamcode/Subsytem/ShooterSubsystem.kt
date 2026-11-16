@@ -9,18 +9,15 @@ import com.qualcomm.robotcore.hardware.Servo
 import dev.nextftc.core.subsystems.Subsystem
 import org.firstinspires.ftc.teamcode.diagnostics.LoopProfiler
 import org.firstinspires.ftc.teamcode.diagnostics.LoopStage
+import org.firstinspires.ftc.teamcode.teleop.TeleopControlMode
+import org.firstinspires.ftc.teamcode.teleop.TELEOP_DEFAULT_SHOOTER_PRESET
+import org.firstinspires.ftc.teamcode.teleop.TELEOP_MAX_MOTOR_RPM
 import kotlin.math.abs
 
 class ShooterSubsystem(
     hardwareMap: HardwareMap,
     private val nanoTime: () -> Long = System::nanoTime
 ) : Subsystem {
-    enum class ControlMode {
-        MANUAL_POWER, VELOCITY_LQR,
-        /** Source compatibility for older autonomous callers; uses the LQR controller. */
-        @Deprecated("Use VELOCITY_LQR") VELOCITY_PID
-    }
-
     private val shooter1 = hardwareMap.get(DcMotorEx::class.java, "shooter1")
     private val shooter2 = hardwareMap.get(DcMotorEx::class.java, "shooter2")
     internal val batteryVoltage = BatteryVoltageMonitor(hardwareMap.getAll(VoltageSensor::class.java))
@@ -115,7 +112,7 @@ class ShooterSubsystem(
         private set
     var feedReadiness = "Shooter off"
         private set
-    var controlMode = ControlMode.VELOCITY_LQR
+    var controlMode = TeleopControlMode.VELOCITY_LQR
         private set
     var speedStatus = "Off"
         private set
@@ -138,8 +135,8 @@ class ShooterSubsystem(
 
     companion object {
         // Application reference for preset -> RPM, not the motor's rated 6000 RPM.
-        const val MAX_MOTOR_RPM = (3600.0 / 8.0) * 10.0
-        const val DEFAULT_SHOOTER_PRESET = 0.72
+        const val MAX_MOTOR_RPM = TELEOP_MAX_MOTOR_RPM
+        const val DEFAULT_SHOOTER_PRESET = TELEOP_DEFAULT_SHOOTER_PRESET
         private const val NOMINAL_VOLTAGE = 12.0
         private const val POWER_SPINUP_NANOS = 3_000_000_000L
         private const val READY_SPEED_FRACTION = 0.01
@@ -165,8 +162,8 @@ class ShooterSubsystem(
     fun stopVoltagePolling() = batteryVoltage.close()
 
     /** Also sync the mode while idle, so a stale manual override cannot bypass velocity control. */
-    fun setControlMode(mode: ControlMode) {
-        val selected = if (mode == ControlMode.VELOCITY_PID) ControlMode.VELOCITY_LQR else mode
+    fun setControlMode(mode: TeleopControlMode) {
+        val selected = if (mode == TeleopControlMode.VELOCITY_PID) TeleopControlMode.VELOCITY_LQR else mode
         if (selected != controlMode) {
             resetSpeedHold()
             controlMode = selected
@@ -176,7 +173,7 @@ class ShooterSubsystem(
     }
 
     /** The selected fraction sets a fixed RPM target immediately, without learning a speed. */
-    fun updateShot(power: Double, mode: ControlMode): Boolean {
+    fun updateShot(power: Double, mode: TeleopControlMode): Boolean {
         setControlMode(mode)
         val clipped = if (power.isFinite()) power.coerceIn(0.0, 1.0) else 0.0
         if (clipped == 0.0) {
@@ -189,7 +186,7 @@ class ShooterSubsystem(
         val now = nanoTime()
         if (spinupStartedNanos == -1L) spinupStartedNanos = now
 
-        if (mode == ControlMode.MANUAL_POWER) {
+        if (mode == TeleopControlMode.MANUAL_POWER) {
             applyNormalizedPower(clipped)
             feedReady = now - spinupStartedNanos >= POWER_SPINUP_NANOS
             feedReadiness = if (feedReady) "Timed feed ready - speed unverified"
@@ -315,7 +312,7 @@ class ShooterSubsystem(
     }
 
     private fun updateBlocker() {
-        val manualOpenAllowed = manualBlockerOpen && controlMode == ControlMode.MANUAL_POWER
+        val manualOpenAllowed = manualBlockerOpen && controlMode == TeleopControlMode.MANUAL_POWER
         blockerOpen = manualOpenAllowed || feedReady
         blockerStatus = when {
             manualOpenAllowed -> "Manual open"

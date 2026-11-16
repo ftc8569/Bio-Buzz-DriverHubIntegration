@@ -16,10 +16,10 @@ export interface BotSetup {
   /** The side of the square chassis, in inches. Default: 15. R101 allows 18. */ sizeIn: number;
   /** The robot mass, in pounds. Default: 22. R102 allows 42. */ massLb: number;
   /** If true, the robot has an intake on the rear face too. Default: false. */ dualIntake: boolean;
-  /** If true, the robot can launch out of either end. Default: false. */ dualShooter: boolean;
-  /** If true, the shooter is on a turret that tracks the raised CELL. It overrides `dualShooter`. Default: false. */ turret?: boolean;
+  /** All robots use a single turret shooter. */ dualShooter: boolean;
+  /** All robots use a turret that tracks the raised CELL. */ turret?: boolean;
   /** The turret's range of motion in degrees, from 30 to 360. Default: 360. */ turretRangeDeg?: number;
-  /** The turret's top turn rate in degrees per second, or null for an instant slew. Default: null. */ turretSlewDegPerSec?: number | null;
+  /** The turret's top turn rate in degrees per second. Default: 360. */ turretSlewDegPerSec?: number | null;
   /**
    * The launcher's shot-to-shot error, as one standard deviation: elevation and azimuth in degrees, and launch speed in
    * meters per second. The values are for POLLEN. NECTAR scales by the same ratios from its own reference errors.
@@ -35,22 +35,22 @@ export const BOT_IDS = ['R0', 'R1', 'B0', 'B1'] as const;
 // The storage key changed when the simulator's default became the meta build, so that a browser with the old default gets the new one.
 const IN = 0.0254, LB = 0.45359237, KEY = 'biobuzz.bots.v2';
 /**
- * The default robot is small, light, and fast: 15 in., 22 lb, and 600 rpm. Over 24 seeds with the planner on all four
+ * The default robot is a single FIFO turret shooter, small, light, and fast: 15 in., 22 lb, and 600 rpm. Over 24 seeds with the planner on all four
  * robots, it scores 31.9 combined points more than the reference robot in `DEFAULT_ROBOT` (16.9 in., 28.7 lb, 435 rpm),
  * with a standard error of 10.0, and it stalls less. See e17 in experiments/policy-loop.md.
  */
 export const DEFAULT_SETUP = { driveRpm: 600, sizeIn: 15, massLb: 22 };
 /** The reference launcher's errors, from `DEFAULT_ROBOT.shooter.pollen`. The 1x, 3x, and 5x chips in the robot config multiply them. */
 export const REF_ERR = { errElevDeg: DEFAULT_ROBOT.shooter.pollen.elevationDeg.std, errAzimDeg: DEFAULT_ROBOT.shooter.pollen.yawStdDeg, errSpeed: DEFAULT_ROBOT.shooter.pollen.speed.std };
-export const defaultBot = (i: number): BotSetup => ({ plate: BOT_IDS[i], active: true, driver: 'planner', stickFrame: 'field', shooter: 'dual', auto: 'default', flowerStartSec: 0, dualIntake: false, dualShooter: false, defense: 'none', ...REF_ERR, intakeP: DEFAULT_ROBOT.intake.successP, ...DEFAULT_SETUP });
+export const defaultBot = (i: number): BotSetup => ({ plate: BOT_IDS[i], active: true, driver: i === 0 ? 'pad1' : 'planner', stickFrame: 'field', shooter: 'fifo', auto: 'default', flowerStartSec: 0, dualIntake: false, dualShooter: false, turret: true, turretRangeDeg: 360, turretSlewDegPerSec: 360, defense: 'none', ...REF_ERR, intakeP: DEFAULT_ROBOT.intake.successP, ...DEFAULT_SETUP });
 
 /**
- * The robot that the simulator opens with: the combined build that the experiments point to. It is a four-element
- * catapult, 12 in., 15.4 lb, and 500 rpm, with intakes at both ends. Red with this build beat the baseline robot by 96
+ * The robot that the simulator opens with: the combined build that the experiments point to. It is a single FIFO
+ * turret shooter, 12 in., 15.4 lb, and 500 rpm, with intakes at both ends. Red with this build beat the baseline robot by 96
  * points over 24 seeds (e24 in experiments/policy-loop.md). `defaultBot` stays the baseline of every experiment, so the
  * tables in the Match Lab and in the post keep their reference.
  */
-export const metaBot = (i: number): BotSetup => ({ ...defaultBot(i), shooter: 'catapult', driveRpm: 500, sizeIn: 12, massLb: 15.4, dualIntake: true });
+export const metaBot = (i: number): BotSetup => ({ ...defaultBot(i), driveRpm: 500, sizeIn: 12, massLb: 15.4, dualIntake: true });
 
 /** The team numbers that the simulator deals to the four robots: the three NCSSM teams, and 772, a friend team that one of our mentors also works with. */
 export const TEAM_NUMBERS = ['5064', '8569', '22377', '772'];
@@ -82,21 +82,24 @@ export function sanitize(b: BotSetup, i: number): BotSetup {
   const { spreadX: old, ...rest } = b as BotSetup & { spreadX?: number }; b = rest;
   if (old) b = { ...b, errElevDeg: REF_ERR.errElevDeg * old, errAzimDeg: REF_ERR.errAzimDeg * old, errSpeed: REF_ERR.errSpeed * old };
   const num = (v: number, lo: number, hi: number, d: number) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
-  return { ...b, auto: RENAMED[b.auto] ?? b.auto, plate: (b.plate || BOT_IDS[i]).trim().slice(0, 6) || BOT_IDS[i], active: i === 0 || b.active !== false, driver: i < 2 ? b.driver : 'planner', stickFrame: 'field', driveRpm: Math.round(num(b.driveRpm, 100, 1200, DEFAULT_SETUP.driveRpm)), sizeIn: Math.round(num(b.sizeIn, 10, 18, DEFAULT_SETUP.sizeIn) * 10) / 10, massLb: Math.round(num(b.massLb, 10, 42, DEFAULT_SETUP.massLb) * 10) / 10,
+  const driver: DriverKind = i === 0 ? 'pad1' : i === 1 ? (b.driver === 'pad1' ? 'planner' : b.driver) : 'planner';
+  return { ...b, auto: RENAMED[b.auto] ?? b.auto, plate: (b.plate || BOT_IDS[i]).trim().slice(0, 6) || BOT_IDS[i], active: i === 0 || b.active !== false, driver, stickFrame: 'field', shooter: 'fifo', dualShooter: false, turret: true, driveRpm: Math.round(num(b.driveRpm, 100, 1200, DEFAULT_SETUP.driveRpm)), sizeIn: Math.round(num(b.sizeIn, 10, 18, DEFAULT_SETUP.sizeIn) * 10) / 10, massLb: Math.round(num(b.massLb, 10, 42, DEFAULT_SETUP.massLb) * 10) / 10,
     errElevDeg: Math.round(num(b.errElevDeg, 0, 15, REF_ERR.errElevDeg) * 100) / 100, errAzimDeg: Math.round(num(b.errAzimDeg, 0, 15, REF_ERR.errAzimDeg) * 100) / 100, errSpeed: Math.round(num(b.errSpeed, 0, 1.5, REF_ERR.errSpeed) * 1000) / 1000,
     intakeP: Math.round(num(b.intakeP, 0.2, 1, DEFAULT_ROBOT.intake.successP) * 100) / 100,
-    turretRangeDeg: Math.round(num(b.turretRangeDeg ?? 360, 30, 360, 360)), turretSlewDegPerSec: b.turretSlewDegPerSec && b.turretSlewDegPerSec > 0 ? Math.round(num(b.turretSlewDegPerSec, 10, 3600, 360)) : null };
+    turretRangeDeg: Math.round(num(b.turretRangeDeg ?? 360, 30, 360, 360)), turretSlewDegPerSec: Math.round(num(b.turretSlewDegPerSec ?? 360, 10, 3600, 360)) };
 }
 
 /** Assigns a driver to robot `i`. A controller drives one robot, so the robot that had it goes back to the planner. */
 export function assignDriver(bots: BotSetup[], i: number, driver: DriverKind) {
+  if (i === 0) { bots[i].driver = 'pad1'; return; }
+  if (driver === 'pad1') driver = 'planner';
   if (driver !== 'planner') bots.forEach((b, k) => { if (k !== i && b.driver === driver) b.driver = 'planner'; });
   bots[i].driver = i < 2 ? driver : 'planner';
 }
 
 /** Builds the simulator's robot configuration from a setup. */
 export function robotConfig(b: BotSetup): RobotConfig {
-  const c = structuredClone(DEFAULT_ROBOT); c.shooter.type = b.shooter; setDriveRpm(c, b.driveRpm); setSquareSize(c, b.sizeIn * IN); setMass(c, b.massLb * LB); c.intake.dualSided = !!b.dualIntake; c.shooter.dualSided = !!b.dualShooter; c.shooter.turret = !!b.turret; c.shooter.turretRangeDeg = b.turretRangeDeg ?? 360; c.shooter.turretSlewDegPerSec = b.turretSlewDegPerSec ?? Infinity;
+  const c = structuredClone(DEFAULT_ROBOT); c.shooter.type = 'fifo'; setDriveRpm(c, b.driveRpm); setSquareSize(c, b.sizeIn * IN); setMass(c, b.massLb * LB); c.intake.dualSided = !!b.dualIntake; c.shooter.dualSided = false; c.shooter.turret = true; c.shooter.turretRangeDeg = b.turretRangeDeg ?? 360; c.shooter.turretSlewDegPerSec = b.turretSlewDegPerSec ?? 360;
   for (const lp of [c.shooter.pollen, c.shooter.nectar]) { lp.elevationDeg.std *= b.errElevDeg / REF_ERR.errElevDeg; lp.yawStdDeg *= b.errAzimDeg / REF_ERR.errAzimDeg; lp.speed.std *= b.errSpeed / REF_ERR.errSpeed; }
   c.intake.successP = b.intakeP;
   return c;
@@ -107,7 +110,7 @@ function phrases(b: BotSetup, units: Units) {
   const turret = (b.turretRangeDeg ?? 360) < 360 || b.turretSlewDegPerSec ? ` ${b.turretRangeDeg ?? 360}°${b.turretSlewDegPerSec ? `, ${b.turretSlewDegPerSec}°/s` : ''}` : '';
   const errored = b.errElevDeg !== REF_ERR.errElevDeg || b.errAzimDeg !== REF_ERR.errAzimDeg || b.errSpeed !== REF_ERR.errSpeed;
   return {
-    driver: b.driver === 'planner' ? 'Planner' : b.driver === 'keyboard' ? 'Keyboard (WASD), field-oriented' : `Controller ${b.driver === 'pad1' ? 1 : 2}, field-oriented`,
+    driver: b.driver === 'planner' ? 'Planner' : b.driver === 'keyboard' ? 'Keyboard (WASD), field-oriented' : `Controller ${b.driver === 'pad1' ? 1 : 2}, BioBuzzTeleOp`,
     shooter: b.shooter, auto: `AUTO ${b.auto.replace(/[_-]/g, ' ')}`, teleop: b.flowerStartSec ? `FLOWERS from ${b.flowerStartSec} s` : 'tips only',
     rpm: `${b.driveRpm} rpm`, size: fmtSize(b.sizeIn, units), mass: fmtMass(b.massLb, units), intake: b.dualIntake ? 'dual intake' : '',
     ends: b.turret ? `turret${turret}` : b.dualShooter ? 'launches from both ends' : '', defense: b.defense !== 'none' ? `${b.defense} defense` : '',

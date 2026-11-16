@@ -1,0 +1,5 @@
+{
+  "projectDir": "robot",
+  "gradleTask": ":TeamCode:testDebugUnitTest",
+  "bridgeTest": "org.firstinspires.ftc.teamcode.simulator.JvmTeleopBridgeServerTest"
+}

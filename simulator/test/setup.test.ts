@@ -1,7 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { REF_ERR, assignDriver, defaultBot, sanitize, type BotSetup } from '../src/setup';
+import { REF_ERR, assignDriver, defaultBot, robotConfig, sanitize, type BotSetup } from '../src/setup';
 
 describe('sanitize', () => {
+  it('defaults every robot to a turret-mounted single FIFO shooter', () => {
+    for (let i = 0; i < 4; i++) {
+      const bot = sanitize({ ...defaultBot(i), shooter: 'catapult', turret: false, dualShooter: true }, i);
+      const config = robotConfig(bot);
+      expect([bot.shooter, bot.turret, bot.dualShooter]).toEqual(['fifo', true, false]);
+      expect([config.shooter.type, config.shooter.turret, config.shooter.dualSided]).toEqual(['fifo', true, false]);
+    }
+  });
+
+  it('reserves Controller 1 for R0, including in saved setups', () => {
+    expect(defaultBot(0).driver).toBe('pad1');
+    expect(sanitize({ ...defaultBot(0), driver: 'keyboard' }, 0).driver).toBe('pad1');
+    expect(sanitize({ ...defaultBot(1), driver: 'pad1' }, 1).driver).toBe('planner');
+  });
+
   it('keeps robot participation settings, while keeping the primary robot on the field', () => {
     expect(defaultBot(1).active).toBe(true);
     expect(sanitize({ ...defaultBot(1), active: false }, 1).active).toBe(false);
@@ -25,10 +40,17 @@ describe('sanitize', () => {
 });
 
 describe('assignDriver', () => {
+  it('keeps Controller 1 on R0 and does not assign it to another robot', () => {
+    const bots = [0, 1, 2, 3].map(defaultBot);
+    assignDriver(bots, 1, 'pad1');
+    expect(bots.map(b => b.driver)).toEqual(['pad1', 'planner', 'planner', 'planner']);
+    assignDriver(bots, 0, 'keyboard');
+    expect(bots[0].driver).toBe('pad1');
+  });
+
   it('assigns the keyboard to one red robot at a time', () => {
     const bots = [0, 1, 2, 3].map(defaultBot);
-    assignDriver(bots, 0, 'keyboard');
     assignDriver(bots, 1, 'keyboard');
-    expect(bots.map(b => b.driver)).toEqual(['planner', 'keyboard', 'planner', 'planner']);
+    expect(bots.map(b => b.driver)).toEqual(['pad1', 'keyboard', 'planner', 'planner']);
   });
 });

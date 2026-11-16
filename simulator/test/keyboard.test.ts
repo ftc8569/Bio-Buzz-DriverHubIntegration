@@ -11,6 +11,12 @@ describe('keyboardInputs', () => {
     });
   });
 
+  it('maps the left and right arrow keys to lateral movement', () => {
+    expect(keyboardInputs(new Set(['ArrowLeft']))).toMatchObject({ strafeRight: -1 });
+    expect(keyboardInputs(new Set(['ArrowRight']))).toMatchObject({ strafeRight: 1 });
+    expect(keyboardInputs(new Set(['ArrowRight', 'KeyE']))).toMatchObject({ strafeRight: 1 });
+  });
+
   it('returns neutral drive inputs when no movement key is held', () => {
     expect(keyboardInputs(new Set())).toMatchObject({
       forward: 0, turnRight: 0, strafeRight: 0,

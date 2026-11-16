@@ -16,8 +16,9 @@ export interface Flower { id: string; x: number; z: number; stack: BallKind[] }
 /** Driver inputs for one step. Buttons are level-triggered; the sim applies the rate limits. */
 /** Which floor elements the intake accepts. A program sets it per tactic, like a color-sensor sorter. Default: all. */
 export type IntakeFilter = 'all' | 'pollen' | 'own_nectar' | 'none';
-export interface Inputs extends DriveCommand { shootNectar: boolean; shootPollen: boolean; placeNectar: boolean; placePollen: boolean; intake?: IntakeFilter }
+export interface Inputs extends DriveCommand { shootNectar: boolean; shootPollen: boolean; placeNectar: boolean; placePollen: boolean; intake?: IntakeFilter; intakePower?: number }
 export const NO_INPUT: Inputs = { forward: 0, strafeRight: 0, turnRight: 0, shootNectar: false, shootPollen: false, placeNectar: false, placePollen: false };
+export const NO_DRIVER_INPUT: Inputs = { ...NO_INPUT, intake: 'none', intakePower: 0 };
 
 /** Gets the short code for a ball kind in traces and logs: P, RN, or BN. */
 export const code = (k: BallKind) => (k === 'pollen' ? 'P' : k === 'nectar_red' ? 'RN' : 'BN');
@@ -303,7 +304,7 @@ export class Sim {
   private advanceClock() {
     if (this.phase === 'pre' || this.phase === 'post' || this.mode === 'practice') return;
     this.time += DT; this.clock -= DT;
-    if (this.phase === 'transition' && !this.pickupCued) { this.pickupCued = true; this.events.push('pick_up_controllers'); }
+    if (this.phase === 'transition' && this.clock <= MATCH.transition - 1 && !this.pickupCued) { this.pickupCued = true; this.events.push('pick_up_controllers'); }
     if (this.phase === 'transition' && this.clock <= 3 && !this.countCued) { this.countCued = true; this.events.push('countdown'); }
     if (this.phase === 'teleop' && this.clock <= MATCH.endgame && !this.endgameCued) { this.endgameCued = true; this.events.push('endgame'); }
     if (this.clock > 0) return;
@@ -348,7 +349,7 @@ export class Sim {
       if (this.hives[a].pollTip()) { this.say(`${a.toUpperCase()} HIVE TIP (${this.hives[a].tips})`); this.owed[a].push({ at: this.simTime + 2 }); }
     }
     this.humanPlayers();
-    for (const r of per) { r.v.aimTurret(); r.v.intake(r.inp.intake ?? 'all'); if (r.active) { r.v.shoot(r.inp); r.v.place(r.inp); } }
+    for (const r of per) { r.v.aimTurret(); r.v.intake(r.inp.intake ?? 'all', r.inp.intakePower ?? 1); if (r.active) { r.v.shoot(r.inp); r.v.place(r.inp); } }
     this.housekeeping(); this.touch();
   }
 
@@ -399,8 +400,9 @@ export class Sim {
     }
   }
 
-  private intake(filter: IntakeFilter) {
-    const c = this.cfg; if (this.carried.length >= c.capacity || filter === 'none') return;
+  private intake(filter: IntakeFilter, power: number) {
+    const c = this.cfg, intakePower = Number.isFinite(power) ? Math.max(0, Math.min(1, power)) : 0;
+    if (this.carried.length >= c.capacity || filter === 'none' || intakePower === 0) return;
     const opp: BallKind = this.alliance === 'red' ? 'nectar_blue' : 'nectar_red';
     for (const b of this.balls.values()) {
       if (this.carried.length >= c.capacity) break;
@@ -410,17 +412,17 @@ export class Sim {
       // A dual-sided intake has the same box on the rear face.
       const ahead = c.intake.dualSided ? Math.abs(r.f) : r.f;
       if (ahead < c.length / 2 - 0.01 || ahead > c.length / 2 + c.intake.reach + b.radius || Math.abs(r.l) > c.intake.width / 2) continue;
-      if (this.rng.bernoulli(c.intake.successP)) { this.carried.push(b.kind); this.remove(b); }
+      if (this.rng.bernoulli(c.intake.successP * intakePower)) { this.carried.push(b.kind); this.remove(b); }
       else b.retryAt = this.simTime + c.intake.retrySec;
     }
     // POLLEN can also be removed from the bottom of a FLOWER (G418.B).
     // Pulling from a FLOWER needs driver intent: the robot must be pushing forward into it.
-    if (filter !== 'own_nectar' && this.carried.length < c.capacity && this.simTime >= this.flowerReadyAt && !this.placing && this.lastForward > 0.15) {
+    if (filter !== 'own_nectar' && intakePower > 0.15 && this.carried.length < c.capacity && this.simTime >= this.flowerReadyAt && !this.placing && this.lastForward > 0.15) {
       for (const f of this.flowers) {
         const r = this.toRobot(f.x, f.z);
         if (r.f < 0 || r.f > c.length / 2 + c.intake.flowerReach + FIELD.flowerHalfSize || Math.abs(r.l) > c.intake.width / 2 || f.stack[0] !== 'pollen') continue;
         this.flowerReadyAt = this.simTime + c.intake.flowerPeriodSec;
-        if (this.rng.bernoulli(c.intake.successP)) { f.stack.shift(); this.carried.push('pollen'); }
+        if (this.rng.bernoulli(c.intake.successP * intakePower)) { f.stack.shift(); this.carried.push('pollen'); }
         break;
       }
     }

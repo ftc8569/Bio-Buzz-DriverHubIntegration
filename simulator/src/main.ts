@@ -2,10 +2,12 @@ import RAPIER from '@dimforge/rapier3d';
 import '@dimforge/rapier3d/rapier_wasm3d.js';
 import { readInput, type Frame } from './input';
 import { AUTO_PROBLEMS, AUTO_TREES, SOLO_AUTO, autoFor, autoStart, previewAuto } from './auto/onboard';
+import { blueStrategyForSeed } from './auto/blue-strategy';
 import { FieldEditor } from './field-editor';
 import { loadUserTrees } from './user-trees';
 import { BOT_IDS, REF_ERR, startSide, assignDriver, defaultBot, metaBot, describe, describeLines, loadBots, robotConfig, sanitize, saveBots, type BotSetup, type DriverKind } from './setup';
 import { MatchAudio } from './audio';
+import { JvmTeleopBridge } from './teleop/jvm-bridge';
 import { Coach } from './auto/coach';
 import { Referee } from './ref/referee';
 import { Review, clockText, type SystemMark } from './review';
@@ -17,7 +19,7 @@ import { CAMERAS, View, type CameraMode } from './render/view';
 import { MATCH, RP } from './sim/config';
 import { fieldOriented } from './sim/drivetrain';
 import { fmtPos, getUnits, massFromInput, massToInput, setUnits, sizeFromInput, sizeToInput, speedFromInput, speedToInput, type Units } from './units';
-import { code, DT, NO_INPUT, Sim, type AllianceScore, type Inputs, type MatchMode } from './sim/world';
+import { code, DT, NO_DRIVER_INPUT, NO_INPUT, Sim, type AllianceScore, type Inputs, type MatchMode } from './sim/world';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const fmt = (s: number) => (Number.isFinite(s) ? `${Math.floor(Math.ceil(s) / 60)}:${String(Math.ceil(s) % 60).padStart(2, '0')}` : '--:--');
@@ -25,7 +27,16 @@ const fmt = (s: number) => (Number.isFinite(s) ? `${Math.floor(Math.ceil(s) / 60
 const banner = $('banner'); let loadMsg: string | null = null;
 const canvas = $<HTMLCanvasElement>('c'), view = new View(canvas, m => { loadMsg = m; });
 const stageSel = $<HTMLSelectElement>('stage'), modeSel = $<HTMLSelectElement>('mode'), camSel = $<HTMLSelectElement>('camera'), refSel = $<HTMLSelectElement>('referee');
-const audio = new MatchAudio(), soundSel = $<HTMLSelectElement>('sound'); soundSel.onchange = () => { audio.enabled = soundSel.value === 'on'; soundSel.blur(); };
+const audio = new MatchAudio(), soundSel = $<HTMLSelectElement>('sound'), soundFiles = $<HTMLInputElement>('soundfiles');
+soundSel.onchange = () => { audio.enabled = soundSel.value === 'on'; soundSel.blur(); };
+$<HTMLButtonElement>('loadsounds').onclick = () => soundFiles.click();
+soundFiles.onchange = () => {
+  const loaded = audio.loadFiles(Array.from(soundFiles.files ?? []));
+  $('soundstatus').textContent = loaded.length
+    ? `Loaded official clips: ${loaded.join(', ')}.`
+    : 'No recognized clips. Name files start_countdown, match_start, auto_end, pick_up_controllers, countdown, teleop_start, flowers_unlock, endgame, match_end, or foul.';
+  soundFiles.value = '';
+};
 // The tree view shows one robot's behavior tree. The setting is a convenience that this browser keeps.
 const treeSel = $<HTMLSelectElement>('treeview'), treePanel = new TreePanel($('treebody'), $('treehead')), liveTrees = [0, 1, 2, 3].map(() => new LiveTreeState());
 try { treeSel.value = localStorage.getItem('biobuzz.treeview') === 'on' ? 'on' : 'off'; } catch { /* Storage is a convenience. */ }
@@ -49,7 +60,9 @@ const bots: BotSetup[] = loadBots();
 for (const b of bots) if (b.auto !== 'default' && b.auto !== 'none' && !AUTO_TREES[b.auto]) b.auto = 'default';
 let units: Units = getUnits(); const unitsSel = $<HTMLSelectElement>('units'); unitsSel.value = units;
 unitsSel.onchange = () => { units = unitsSel.value as Units; setUnits(units); unitsSel.blur(); paintBots(); if (editing >= 0) openConfig(editing); };
-let sim: Sim; let seed = 1; let startAt = 0; let recorder: TraceRecorder; let traceSaved = false; let coaches: Coach[] = [], referee: Referee | null = null;
+let sim: Sim; let seed = 1; let startAt = 0; let startSequence = 0; let recorder: TraceRecorder; let traceSaved = false; let coaches: Coach[] = [], referee: Referee | null = null;
+const jvmTeleop = new JvmTeleopBridge();
+let blueStrategy = blueStrategyForSeed(seed);
 // A paused MATCH doesn't step. `callsSeen` counts the referee's calls that have a note, and `toasted` holds the sim messages that had a toast.
 let livePaused = false, callsSeen = 0, toasted = new WeakSet<object>(), savedFrames = -1;
 const review = new Review(view, () => sim, canvas); let finalClosed = false;
@@ -67,7 +80,7 @@ function syncParticipationControls() {
     ? 'Robot participation changes reset the field. Turn robots on or off before starting a MATCH.'
     : 'Robot participation is locked during a MATCH or review. Reset or finish the MATCH to change it.';
 }
-const settings = () => ({ match: modeSel.value, stage: stageSel.value, referee: refSel.value, ...Object.fromEntries(bots.map((b, i) => [BOT_IDS[i], `plate ${b.plate} · ${describe(b)}`])) });
+const settings = () => ({ match: modeSel.value, stage: stageSel.value, referee: refSel.value, blueStrategy: blueStrategy.name, ...Object.fromEntries(bots.map((b, i) => [BOT_IDS[i], `plate ${b.plate} · ${describe(b)}`])) });
 /**
  * Saves the trace into the repository's traces/ folder through the dev server. A trace that hasn't grown since the last
  * save isn't sent again. The game setup's "This match" line shows the result.
@@ -79,8 +92,17 @@ async function saveTrace() {
 }
 /** Adds this finished MATCH to the site's live counter. The dev server has no counter, so a failure is silent. */
 async function countMatch() { try { await fetch('/api/matches', { method: 'POST' }); } catch { /* No counter here. */ } }
-/** Starts the MATCH after the announcer's "3-2-1-go". */
-function startMatch() { if (sim.phase !== 'pre' || startAt) return; closeConfig(); closeModals(); editor.close(); if (!audio.enabled) { sim.start(); return; } audio.play('start_countdown'); startAt = performance.now() + 3000; }
+/** Starts the MATCH when the countdown audio finishes. */
+function startMatch() {
+  if (sim.phase !== 'pre' || startAt) return;
+  closeConfig(); closeModals(); editor.close();
+  if (!audio.enabled) { sim.start(); return; }
+  const sequence = ++startSequence;
+  startAt = Number.POSITIVE_INFINITY;
+  audio.play('start_countdown', () => {
+    if (sequence === startSequence && startAt === Number.POSITIVE_INFINITY) startAt = performance.now();
+  });
+}
 /**
  * Gets the MATCH length in seconds for a match mode, and the fixed points that the timeline marks: the MATCH start, the
  * TELEOP start, FLOWERS open, the endgame, and the MATCH end. Practice has no clock, so only its start is marked. Each
@@ -96,20 +118,30 @@ function timeline(mode: MatchMode): { span: number; marks: SystemMark[] } {
 }
 function reset() {
   editor.close();
-  sim = new Sim(RAPIER, undefined, modeSel.value as MatchMode, seed++, { opponent: true, partners: true, playoff: stageSel.value === 'playoff', configFor: (a, slot) => robotConfig(bots[(a === 'red' ? 0 : 2) + slot]), enabledFor: (a, slot) => bots[(a === 'red' ? 0 : 2) + slot].active });
+  const matchSeed = seed++;
+  blueStrategy = blueStrategyForSeed(matchSeed);
+  sim = new Sim(RAPIER, undefined, modeSel.value as MatchMode, matchSeed, { opponent: true, partners: true, playoff: stageSel.value === 'playoff', configFor: (a, slot) => robotConfig(bots[(a === 'red' ? 0 : 2) + slot]), enabledFor: (a, slot) => bots[(a === 'red' ? 0 : 2) + slot].active });
   // Every robot has a Coach: it runs the robot's AUTO tree, and the planner in TELEOP unless a controller drives the robot.
   // Coaches record their trees, for the tree view and the match trace. Recording doesn't change what a robot does.
-  coaches = sim.robots.map((_, i) => { const c = new Coach(), b = bots[i]; c.flowerStartSec = b.flowerStartSec; c.defense = b.defense; c.autoOverride = b.auto === 'default' || b.auto === 'none' ? null : b.auto; c.traceTrees = true; return c; });
+  coaches = sim.robots.map((_, i) => {
+    const c = new Coach(), b = bots[i];
+    c.flowerStartSec = i >= 2 ? blueStrategy.flowerStartSec : b.flowerStartSec;
+    c.defense = i >= 2 ? blueStrategy.defenseBySlot[i - 2] : b.defense;
+    c.autoOverride = i >= 2 ? blueStrategy.autoBySlot[i - 2] : b.auto === 'default' || b.auto === 'none' ? null : b.auto;
+    c.traceTrees = true;
+    return c;
+  });
+  $('bluestrategy').textContent = `Blue AI strategy (random each reset): ${blueStrategy.name}`;
   referee = refSel.value === 'off' ? null : new Referee(); // The referee calls PINS (G421) by the fixed rule.
   view.plates = bots.map(b => b.plate); review.plates = Object.fromEntries(bots.map((b, i) => [BOT_IDS[i], b.plate]));
-  Object.assign(window, { sim, coaches, editor, referee }); startAt = 0; review.exit(); review.notes = []; traceSaved = false; finalClosed = false;
+  Object.assign(window, { sim, coaches, editor, referee }); startSequence++; startAt = 0; review.exit(); review.notes = []; traceSaved = false; finalClosed = false;
   livePaused = false; callsSeen = 0; toasted = new WeakSet(); savedFrames = -1;
   recorder = new TraceRecorder(sim, settings()); const tl = timeline(sim.mode); review.attach(recorder.trace, tl.span, tl.marks); paintBots();
 }
 
 // ---------- robot config ----------
 let editing = -1; const EDIT_TIP = $('bcedit').title;
-const bc = { plate: $<HTMLInputElement>('bcplate'), driver: $<HTMLSelectElement>('bcdriver'), shooter: $<HTMLSelectElement>('bcshooter'), auto: $<HTMLSelectElement>('bcauto'), plan: $<HTMLSelectElement>('bcplan'), rpm: $<HTMLInputElement>('bcrpm'), size: $<HTMLInputElement>('bcsize'), mass: $<HTMLInputElement>('bcmass'), intake: $<HTMLSelectElement>('bcintake'), ends: $<HTMLSelectElement>('bcends'), turretRange: $<HTMLInputElement>('bcturretrange'), turretSlew: $<HTMLInputElement>('bcturretslew'), defense: $<HTMLSelectElement>('bcdefense'), elev: $<HTMLInputElement>('bcelev'), azim: $<HTMLInputElement>('bcazim'), speed: $<HTMLInputElement>('bcspeed'), intakeP: $<HTMLInputElement>('bcintakep') };
+const bc = { plate: $<HTMLInputElement>('bcplate'), driver: $<HTMLSelectElement>('bcdriver'), auto: $<HTMLSelectElement>('bcauto'), plan: $<HTMLSelectElement>('bcplan'), rpm: $<HTMLInputElement>('bcrpm'), size: $<HTMLInputElement>('bcsize'), mass: $<HTMLInputElement>('bcmass'), intake: $<HTMLSelectElement>('bcintake'), turretRange: $<HTMLInputElement>('bcturretrange'), turretSlew: $<HTMLInputElement>('bcturretslew'), defense: $<HTMLSelectElement>('bcdefense'), elev: $<HTMLInputElement>('bcelev'), azim: $<HTMLInputElement>('bcazim'), speed: $<HTMLInputElement>('bcspeed'), intakeP: $<HTMLInputElement>('bcintakep') };
 /** Lists the AUTO plans for one start position. A plan named for the other position starts from the wrong wall, so the list leaves it out. */
 const autoOptions = (i: number) => { const side = startSide(i);
   return `<option value="default">Default: wall-sweep pair, ${side} robot</option>` + Object.entries(AUTO_TREES).filter(([, d]) => autoStart(d) !== (side === 'right' ? 'left' : 'right')).map(([k, d]) => `<option value="${k}" title="${d.description ?? ''}">${d.name}${AUTO_PROBLEMS[k] ? ' (has problems, doesn\'t run)' : ''}</option>`).join('') + `<option value="none">None</option>`; };
@@ -118,7 +150,7 @@ const gear = (i: number) => `<button class="gear" data-bot="${i}" title="Robot c
 function paintBots() {
   $('tred').innerHTML = [0, 1].map(i => `<div>${bots[i].plate}${gear(i)}</div>`).join(''); $('tblue').innerHTML = [2, 3].map(i => `<div>${gear(i)}${bots[i].plate}</div>`).join('');
   $('botlist').innerHTML = bots.map((b, i) => { const side = i < 2 ? 'red' : 'blue';
-    return `<div class="bot ${side}${b.active ? '' : ' inactive'}" data-bot="${i}" title="${describe(b, units)}"><div class="bothead"><b style="background:var(--${side})">${b.plate}</b><span>${BOT_IDS[i]} · ${startSide(i)} start</span>${i ? `<label class="botactive"><input type="checkbox" data-active="${i}"${b.active ? ' checked' : ''}>On field</label>` : '<span>Driver</span>'}${gear(i)}</div><div class="botdesc">${describeLines(b, units).map(l => `<div>${l}</div>`).join('')}</div></div>`; }).join('');
+    return `<div class="bot ${side}${b.active ? '' : ' inactive'}" data-bot="${i}" title="${describe(b, units)}"><div class="bothead"><b style="background:var(--${side})">${b.plate}</b><span>${BOT_IDS[i]} · ${startSide(i)} start</span>${i ? `<label class="botactive"><input type="checkbox" data-active="${i}"${b.active ? ' checked' : ''}>On field</label>` : '<span>Controller 1 · fixed</span>'}${gear(i)}</div><div class="botdesc">${describeLines(b, units).map(l => `<div>${l}</div>`).join('')}</div></div>`; }).join('');
   document.querySelectorAll<HTMLButtonElement>('button.gear').forEach(el => { el.onclick = e => { e.stopPropagation(); openConfig(Number(el.dataset.bot)); }; });
   document.querySelectorAll<HTMLElement>('#botlist .bot').forEach(el => {
     el.onclick = e => { if ((e.target as HTMLElement).closest('input[type=checkbox]')) return; openConfig(Number(el.dataset.bot)); };
@@ -135,20 +167,23 @@ function paintBots() {
 function openConfig(i: number) {
   if ((sim.phase !== 'pre' && sim.phase !== 'post') || startAt) return; if (review.active) review.exit(); closeModals(); editing = i; const b = bots[i];
   $('bchead').textContent = `Robot config: ${b.plate} (${BOT_IDS[i]}), ${i < 2 ? 'red' : 'blue'} alliance, ${startSide(i)} start`; bc.auto.innerHTML = autoOptions(i);
-  bc.plate.value = b.plate; bc.driver.value = b.driver; bc.shooter.value = b.shooter; bc.auto.value = b.auto; bc.plan.value = String(b.flowerStartSec); bc.rpm.value = String(b.driveRpm); bc.size.value = String(sizeToInput(b.sizeIn, units)); bc.mass.value = String(massToInput(b.massLb, units)); $('bcsizelabel').textContent = `Chassis, square, ${units === 'us' ? 'in.' : 'cm'}`; $('bcmasslabel').textContent = `Mass, ${units === 'us' ? 'lb' : 'kg'}`; bc.intake.value = b.dualIntake ? 'dual' : 'front'; bc.ends.value = b.turret ? 'turret' : b.dualShooter ? 'both' : 'one'; bc.turretRange.value = String(b.turretRangeDeg ?? 360); bc.turretSlew.value = b.turretSlewDegPerSec ? String(b.turretSlewDegPerSec) : ''; for (const id of ['bcturretrow', 'bcslewrow']) $(id).classList.toggle('hidden', !b.turret); bc.defense.value = b.defense; bc.elev.value = String(b.errElevDeg); bc.azim.value = String(b.errAzimDeg); bc.speed.value = String(speedToInput(b.errSpeed, units)); bc.intakeP.value = String(Math.round(100 * b.intakeP)); $('bcspeedlabel').textContent = `Launch speed, ${units === 'us' ? 'ft/s' : 'm/s'}`;
+  bc.plate.value = b.plate; bc.driver.value = b.driver; bc.auto.value = b.auto; bc.plan.value = String(b.flowerStartSec); bc.rpm.value = String(b.driveRpm); bc.size.value = String(sizeToInput(b.sizeIn, units)); bc.mass.value = String(massToInput(b.massLb, units)); $('bcsizelabel').textContent = `Chassis, square, ${units === 'us' ? 'in.' : 'cm'}`; $('bcmasslabel').textContent = `Mass, ${units === 'us' ? 'lb' : 'kg'}`; bc.intake.value = b.dualIntake ? 'dual' : 'front'; bc.turretRange.value = String(b.turretRangeDeg ?? 360); bc.turretSlew.value = String(b.turretSlewDegPerSec ?? 360); bc.defense.value = b.defense; bc.elev.value = String(b.errElevDeg); bc.azim.value = String(b.errAzimDeg); bc.speed.value = String(speedToInput(b.errSpeed, units)); bc.intakeP.value = String(Math.round(100 * b.intakeP)); $('bcspeedlabel').textContent = `Launch speed, ${units === 'us' ? 'ft/s' : 'm/s'}`;
   // Trees are written in red's frame, so AUTO poses are edited from a red robot. Blue robots run them rotated 180°.
   const edit = $<HTMLButtonElement>('bcedit'); edit.disabled = i >= 2; edit.title = i >= 2 ? 'Edit AUTO trees from a red robot. Blue robots run the same trees rotated 180° about the FIELD center.' : EDIT_TIP;
-  bc.driver.disabled = i >= 2;
-  $('bcnote').textContent = i >= 2 ? 'The planner drives the blue robots.' : bc.driver.value === 'keyboard'
-    ? 'During TELEOP, W/S moves relative to the FIELD, Q/E strafes, and A/D turns.'
-    : 'During TELEOP, stick movement is relative to the FIELD. A driver controls one robot; assigning a controller again returns the other robot to the planner.';
+  bc.driver.disabled = i === 0 || i >= 2;
+  const pad1Option = bc.driver.querySelector<HTMLOptionElement>('option[value="pad1"]');
+  if (pad1Option) pad1Option.disabled = i !== 0;
+  $('bcdriverrow').title = i === 0 ? 'R0 is always driven by Controller 1.' : 'Controller 1 is reserved for R0.';
+  $('bcnote').textContent = i === 0 ? 'R0 is always driven by Controller 1.' : i >= 2 ? 'The planner drives the blue robots.' : bc.driver.value === 'keyboard'
+    ? 'During TELEOP, W/S moves relative to the FIELD, Q/E or left/right arrows strafe, and A/D turns.'
+    : 'During TELEOP, controllers use the BioBuzzTeleOp robot-relative controls. One controller drives one robot; assigning it again returns the other robot to the planner.';
   $('botcfg').classList.remove('hidden');
 }
 function closeConfig() { editing = -1; $('botcfg').classList.add('hidden'); }
 /** Reads the popup into the setup, saves it, and rebuilds the FIELD with it. */
 function applyConfig() {
   if (editing < 0) return; const i = editing, b = bots[i];
-  Object.assign(b, { plate: bc.plate.value, shooter: bc.shooter.value, auto: bc.auto.value, flowerStartSec: Number(bc.plan.value), driveRpm: Number(bc.rpm.value), sizeIn: sizeFromInput(Number(bc.size.value), units), massLb: massFromInput(Number(bc.mass.value), units), dualIntake: bc.intake.value === 'dual', dualShooter: bc.ends.value === 'both', turret: bc.ends.value === 'turret', turretRangeDeg: Number(bc.turretRange.value) || 360, turretSlewDegPerSec: Number(bc.turretSlew.value) || null, defense: bc.defense.value, errElevDeg: Number(bc.elev.value), errAzimDeg: Number(bc.azim.value), errSpeed: speedFromInput(Number(bc.speed.value), units), intakeP: Number(bc.intakeP.value) / 100 });
+  Object.assign(b, { plate: bc.plate.value, auto: bc.auto.value, flowerStartSec: Number(bc.plan.value), driveRpm: Number(bc.rpm.value), sizeIn: sizeFromInput(Number(bc.size.value), units), massLb: massFromInput(Number(bc.mass.value), units), dualIntake: bc.intake.value === 'dual', turretRangeDeg: Number(bc.turretRange.value) || 360, turretSlewDegPerSec: Number(bc.turretSlew.value) || null, defense: bc.defense.value, errElevDeg: Number(bc.elev.value), errAzimDeg: Number(bc.azim.value), errSpeed: speedFromInput(Number(bc.speed.value), units), intakeP: Number(bc.intakeP.value) / 100 });
   assignDriver(bots, i, bc.driver.value as DriverKind); bots[i] = sanitize(bots[i], i); saveBots(bots); reset(); openConfig(i);
 }
 for (const el of Object.values(bc)) { el.onchange = applyConfig; for (const ev of ['keydown', 'keyup']) el.addEventListener(ev, e => e.stopPropagation()); }
@@ -207,6 +242,16 @@ for (const ev of ['keydown', 'keyup']) $('aerefinput').addEventListener(ev, e =>
 reset();
 // Entering the review saves the trace first, so that annotations always have their trace on disk.
 function openReview() { closeConfig(); closeModals(); editor.close(); void saveTrace(); review.enter(recorder.trace); }
+document.querySelectorAll<HTMLButtonElement>('[data-match-mode]').forEach(button => {
+  button.onclick = () => {
+    const mode = button.dataset.matchMode;
+    if (mode !== 'full' && mode !== 'teleop') return;
+    modeSel.value = mode;
+    document.querySelectorAll<HTMLButtonElement>('[data-match-mode]')
+      .forEach(choice => choice.setAttribute('aria-pressed', String(choice === button)));
+    reset();
+  };
+});
 modeSel.onchange = reset; refSel.onchange = reset; stageSel.onchange = reset;
 
 // ---------- control bar ----------
@@ -442,7 +487,7 @@ function hud(pads: Frame['pads']) {
       `<div class="body"><table class="ftc">${scoreRows(r, b, totals, true)}</table><div class="btns"><button id="freview" class="primary">Review and annotate (V)</button><button id="fclose">Close</button></div><div style="color:var(--dim);margin-top:6px;text-align:center">Press R to reset the field.</div></div>`;
     $('freview').onclick = openReview; $('fclose').onclick = () => { finalClosed = true; };
   }
-  $('pad').textContent = [0, 1].map(k => { const who = bots.find(q => q.driver === `pad${k + 1}`); return `Controller ${k + 1}: ${pads[k] ? pads[k]!.id.slice(0, 22) : 'not connected'}${who ? `, drives ${who.plate}` : ''}`; }).join(' · ');
+  $('pad').textContent = [0, 1].map(k => { const who = bots.find(q => q.driver === `pad${k + 1}`); return `Controller ${k + 1}: ${pads[k] ? pads[k]!.id.slice(0, 22) : 'not connected'}${who ? `, drives ${who.plate}` : ''}`; }).join(' · ') + ` · ${jvmTeleop.status}`;
   const humans = bots.filter(q => q.driver !== 'planner').map(q => q.plate), who = humans.length ? `Drivers of ${humans.join(' and ')}, you have the controls. The planner drives the other robots.` : 'The planner drives every robot.';
   const text = loadMsg ?? (startAt ? 'This MATCH begins in 3, 2, 1…'
     : sim.phase === 'pre' ? `Press Play or Enter to begin<small>Click a gear icon or right-click a robot to configure it.${pathsSel.value === 'on' ? ` The dashed orange line is the AUTO plan of ${bots[focus()].plate}.` : ''}</small>`
@@ -479,21 +524,33 @@ function tick(now: number) {
   if (inF.reset) reset(); if (inF.start) startMatch();
   if (inF.mark && recorder.trace.frames.length) { const fr = recorder.trace.frames[recorder.trace.frames.length - 1]; review.mark(recorder.trace, fr.t); }
   if (inF.review) { if (review.active) goLive(); else openReview(); }
-  if (inF.play) playPause(); if (inF.prev) skip(-1); if (inF.next) skip(1);
+  if (inF.play) playPause();
+  if (review.active || !running()) { if (inF.prev) skip(-1); if (inF.next) skip(1); }
   if (sim.phase === 'post' && !traceSaved) { traceSaved = true; void saveTrace(); void countMatch(); }
   if (review.active) { review.tick(frameDt); acc = 0; if (frame++ % 6 === 0) hud(inF.pads); requestAnimationFrame(tick); return; }
   if (startAt && now >= startAt) { startAt = 0; sim.start(); }
   for (const e of sim.events.splice(0)) audio.play(e);
   if (inF.camera) { view.cycleCamera(); camSel.value = view.mode; }
   const fi = focus();
+  const jvmInputs = bots.map((bot, i) => {
+    if (!sim.robots[i].active || sim.phase === 'auto' || bot.driver === 'planner' || bot.driver === 'keyboard') return undefined;
+    const pad = inF.pads[bot.driver === 'pad1' ? 0 : 1];
+    const body = sim.robots[i].body, position = body.translation();
+    return jvmTeleop.input(i, pad?.raw ?? null,
+      { x: position.x, z: position.z, heading: sim.view(i).heading }, Math.min(frameDt, 0.05));
+  });
   if (livePaused) acc = 0;
   while (acc >= DT) {
     // AUTO always runs the robot's script (G401 allows no driver input). In TELEOP, a human driver or the planner drives.
     const inAuto = sim.phase === 'auto', inputs: Inputs[] = [], flags: boolean[] = [], drivers: (Coach | null)[] = [];
     bots.forEach((b, i) => {
       const active = sim.robots[i].active, human = active && !inAuto && b.driver !== 'planner';
-      const pad = !human ? NO_INPUT : b.driver === 'keyboard' ? inF.keyboard : inF.pads[b.driver === 'pad1' ? 0 : 1]?.inputs ?? NO_INPUT;
-      if (!active) inputs.push(NO_INPUT); else if (human) inputs.push({ ...pad, ...fieldOriented(pad, sim.view(i).heading) }); else inputs.push(inAuto && b.auto === 'none' ? NO_INPUT : coaches[i].update(sim.view(i), DT));
+      const pad = !human ? NO_INPUT : b.driver === 'keyboard' ? inF.keyboard
+        : jvmInputs[i] ?? inF.pads[b.driver === 'pad1' ? 0 : 1]?.inputs ?? NO_DRIVER_INPUT;
+      if (!active) inputs.push(NO_INPUT);
+      else if (human && b.driver !== 'keyboard') inputs.push(pad);
+      else if (human) inputs.push({ ...pad, ...fieldOriented(pad, sim.view(i).heading) });
+      else inputs.push(inAuto && b.auto === 'none' ? NO_INPUT : coaches[i].update(sim.view(i), DT));
       flags.push(active && !human); drivers.push(human ? null : coaches[i]);
     });
     sim.step(inputs, flags); referee?.update(sim, DT); recorder.record(sim, drivers, DT); acc -= DT;
@@ -509,7 +566,7 @@ function tick(now: number) {
   const me = sim.view(fi), humanNow = bots[fi].driver !== 'planner' && sim.phase !== 'auto', next = me.carried[0], dual = me.cfg.shooter.type === 'dual';
   const kind = !next ? null : dual ? (me.carried.includes('pollen') ? 'pollen' : 'nectar') : next === 'pollen' ? 'pollen' : 'nectar';
   const paths = pathsSel.value === 'on';
-  view.sync(me, kind, humanNow || !paths ? null : sim.phase === 'auto' ? coaches[fi].auto?.path ?? null : coaches[fi].executor.path);
+  view.sync(me, humanNow ? null : kind, humanNow || !paths ? null : sim.phase === 'auto' ? coaches[fi].auto?.path ?? null : coaches[fi].executor.path);
   // Project the focus robot's AUTO trajectory onto the FIELD before and during AUTO.
   // In the field editor, the plan is the edited robot's, and it redraws after each edit.
   const pi = editor.active ? editor.robot : fi, pv = sim.view(pi);

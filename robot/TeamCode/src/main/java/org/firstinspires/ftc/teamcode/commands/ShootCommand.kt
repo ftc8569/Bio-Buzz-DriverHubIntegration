@@ -4,7 +4,7 @@ import com.pedropathing.follower.Follower
 import com.pedropathing.ivy.CommandBuilder
 import org.firstinspires.ftc.teamcode.Subsytem.IntakeSubsystem
 import org.firstinspires.ftc.teamcode.Subsytem.ShooterSubsystem
-import org.firstinspires.ftc.teamcode.Subsytem.ShooterSubsystem.ControlMode
+import org.firstinspires.ftc.teamcode.teleop.TeleopControlMode
 import org.firstinspires.ftc.teamcode.teleop.BlockerFeedDelay
 import org.firstinspires.ftc.teamcode.teleop.FeedControls
 
@@ -33,15 +33,15 @@ class ShootCommand @JvmOverloads constructor(
             transferStarted = null
             blockerDelay = BlockerFeedDelay(nanoTime)
             stopAll()
-            shooter.setControlMode(ControlMode.VELOCITY_LQR)
+            shooter.setControlMode(TeleopControlMode.VELOCITY_LQR)
             follower.hold(follower.pose())
         }
         setExecute {
             if (!finished) {
-                shooter.updateShot(power, ControlMode.VELOCITY_LQR)
+                shooter.updateShot(power, TeleopControlMode.VELOCITY_LQR)
                 val requested = FeedControls.intakePower(
                     stop = false, manualPower = 0.0, shooterPower = power,
-                    preset = 1.0, mode = ControlMode.VELOCITY_LQR,
+                    preset = 1.0, mode = TeleopControlMode.VELOCITY_LQR,
                     feedReady = shooter.feedReady, manualBlockerOpen = false
                 )
                 val transferPower = blockerDelay.apply(requested, shooter.blockerOpen)
