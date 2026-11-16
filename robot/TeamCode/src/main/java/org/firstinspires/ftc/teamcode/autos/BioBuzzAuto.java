@@ -160,7 +160,7 @@ public class BioBuzzAuto extends OpMode {
 
     /** Spin-up time is excluded: the two-second timer starts at measured readiness. */
     private boolean updateShooting() {
-        shooter.updateShot(SHOOTER_PRESET, ShooterSubsystem.ControlMode.VELOCITY_LQR);
+        shooter.updateShot(SHOOTER_PRESET, org.firstinspires.ftc.teamcode.teleop.TeleopControlMode.VELOCITY_LQR);
         intake.setPower(shooter.getFeedReady() ? SHOOTER_PRESET : 0.0);
         if (!shooter.getFeedReady()) {
             feedingStartedNanos = -1L;
